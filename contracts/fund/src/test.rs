@@ -54,32 +54,32 @@ fn setup() -> T {
 fn subscribe_requires_approval() {
     let t = setup();
     let inv = Address::generate(&t.e);
-    t.usdc.mint(&inv, &1_000_0000000);
-    assert!(t.fund.try_subscribe(&inv, &100_0000000).is_err());
+    t.usdc.mint(&inv, &10_000_000_000);
+    assert!(t.fund.try_subscribe(&inv, &1_000_000_000).is_err());
     t.fund.approve_holder(&inv);
     assert!(t.fund.is_holder(&inv));
-    let s = t.fund.subscribe(&inv, &115_691_2460);
-    assert_eq!(s, 100_0000000);
-    assert_eq!(t.shares.balance(&inv), 100_0000000);
+    let s = t.fund.subscribe(&inv, &1_156_912_460);
+    assert_eq!(s, 1_000_000_000);
+    assert_eq!(t.shares.balance(&inv), 1_000_000_000);
 }
 
 #[test]
 fn redeem_after_settlement_delay() {
     let t = setup();
     let inv = Address::generate(&t.e);
-    t.usdc.mint(&inv, &1_000_0000000);
+    t.usdc.mint(&inv, &10_000_000_000);
     t.fund.approve_holder(&inv);
-    t.fund.subscribe(&inv, &115_691_2460);
+    t.fund.subscribe(&inv, &1_156_912_460);
     t.e.ledger().set_timestamp(1_000_000 + 3_600);
     t.fund.set_nav(&116_000_000);
-    let id = t.fund.request_redeem(&inv, &50_0000000);
-    assert_eq!(t.shares.balance(&inv), 50_0000000);
-    assert_eq!(t.fund.pending(), 58_0000000);
+    let id = t.fund.request_redeem(&inv, &500_000_000);
+    assert_eq!(t.shares.balance(&inv), 500_000_000);
+    assert_eq!(t.fund.pending(), 580_000_000);
     assert_eq!(t.fund.try_claim(&id), Err(Ok(err(Error::NotReady))));
     t.e.ledger().set_timestamp(1_000_000 + 3_600 + 86_400);
     let before = t.usdc_t.balance(&inv);
-    assert_eq!(t.fund.claim(&id), 58_0000000);
-    assert_eq!(t.usdc_t.balance(&inv) - before, 58_0000000);
+    assert_eq!(t.fund.claim(&id), 580_000_000);
+    assert_eq!(t.usdc_t.balance(&inv) - before, 580_000_000);
     assert_eq!(t.fund.pending(), 0);
     assert_eq!(t.fund.try_claim(&id), Err(Ok(err(Error::UnknownTicket))));
 }
@@ -89,14 +89,14 @@ fn freeze_blocks_transfers_and_clawback_works() {
     let t = setup();
     let a = Address::generate(&t.e);
     let b = Address::generate(&t.e);
-    t.usdc.mint(&a, &1_000_0000000);
+    t.usdc.mint(&a, &10_000_000_000);
     t.fund.approve_holder(&a);
     t.fund.approve_holder(&b);
-    t.fund.subscribe(&a, &115_691_2460);
+    t.fund.subscribe(&a, &1_156_912_460);
     t.fund.freeze_holder(&a);
     assert!(t.shares.try_transfer(&a, &b, &1).is_err());
-    t.fund.clawback(&a, &10_0000000);
-    assert_eq!(t.shares.balance(&a), 90_0000000);
+    t.fund.clawback(&a, &100_000_000);
+    assert_eq!(t.shares.balance(&a), 900_000_000);
     t.fund.approve_holder(&a);
     t.shares.transfer(&a, &b, &1);
 }
@@ -106,9 +106,9 @@ fn unapproved_address_cannot_receive_shares() {
     let t = setup();
     let a = Address::generate(&t.e);
     let outsider = Address::generate(&t.e);
-    t.usdc.mint(&a, &1_000_0000000);
+    t.usdc.mint(&a, &10_000_000_000);
     t.fund.approve_holder(&a);
-    t.fund.subscribe(&a, &115_691_2460);
+    t.fund.subscribe(&a, &1_156_912_460);
     assert!(t.shares.try_transfer(&a, &outsider, &1).is_err());
 }
 

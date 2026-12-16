@@ -212,7 +212,7 @@ impl TreasuryFund {
         if shares <= 0 {
             panic_with_error!(&e, Error::BadAmount);
         }
-        cash_token(&e).transfer(&investor, &e.current_contract_address(), &cash);
+        cash_token(&e).transfer(&investor, e.current_contract_address(), &cash);
         sac(&e).mint(&investor, &shares);
         bump(&e);
         Subscribed {
