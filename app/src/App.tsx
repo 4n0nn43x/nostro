@@ -244,7 +244,9 @@ function Runner() {
   const [state, setState] = useState<"idle" | "running" | "done" | "failed">("idle");
   const [summary, setSummary] = useState("");
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => end.current?.scrollIntoView({ block: "nearest" }), [lines]);
+  useEffect(() => {
+    end.current?.scrollIntoView({ block: "nearest" });
+  }, [lines]);
 
   const start = () => {
     setLines([]);
