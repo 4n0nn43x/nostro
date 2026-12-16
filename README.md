@@ -82,14 +82,14 @@ Testnet runs to read without running anything: [`proofs/testnet-run.json`](proof
 | Stellar Asset Contract admin handed to a contract | [`contracts/fund/src/lib.rs:150`](contracts/fund/src/lib.rs#L150), [`:160`](contracts/fund/src/lib.rs#L160), [`:170`](contracts/fund/src/lib.rs#L170), [`:216`](contracts/fund/src/lib.rs#L216) | The fund's transfer agent onboards, freezes, claws back and mints through `set_authorized`, `clawback`, `mint` |
 | Issuer approval as the liquidation whitelist | [`contracts/facility/src/lib.rs:762`](contracts/facility/src/lib.rs#L762) | The auction sends shares with a plain SAC transfer; the asset refuses any buyer the fund did not approve |
 | `MuxedAddress` payouts (CAP-84) | [`contracts/facility/src/lib.rs:477`](contracts/facility/src/lib.rs#L477), [`:534`](contracts/facility/src/lib.rs#L534) | Draws land in the payout partner's sub-account |
-| Muxed contract W addresses and `to_muxed_id` events | [`sdk/nostro.ts:276`](sdk/nostro.ts#L276), [`sdk/nostro.ts:320`](sdk/nostro.ts#L320), [`contracts/facility/src/lib.rs:563`](contracts/facility/src/lib.rs#L563) | Each draw has its own repayment address that any bank or wallet can pay |
+| Muxed contract W addresses and `to_muxed_id` events | [`sdk/nostro.ts:279`](sdk/nostro.ts#L279), [`sdk/nostro.ts:323`](sdk/nostro.ts#L323), [`contracts/facility/src/lib.rs:563`](contracts/facility/src/lib.rs#L563) | Each draw has its own repayment address that any bank or wallet can pay |
 | SEP-40 oracle interface, RedStone layout | [`contracts/oracle/src/lib.rs:108`](contracts/oracle/src/lib.rs#L108), [`contracts/facility/src/lib.rs:33`](contracts/facility/src/lib.rs#L33) | The facility reads RedStone on mainnet without a code change |
-| RedStone on mainnet (USDY NAV) | [`sdk/nostro.ts:286`](sdk/nostro.ts#L286) | The testnet NAV mirrors the live USDY price |
+| RedStone on mainnet (USDY NAV) | [`sdk/nostro.ts:289`](sdk/nostro.ts#L289) | The testnet NAV mirrors the live USDY price |
 | `authorize_as_current_contract` | [`contracts/facility/src/lib.rs:808`](contracts/facility/src/lib.rs#L808) | The facility pre-authorizes the fund burning its seized shares during redemption |
 | Constructors, `#[contractevent]`, TTL extension | [`contracts/facility/src/lib.rs:76`](contracts/facility/src/lib.rs#L76), [`types.rs`](contracts/facility/src/types.rs), [`lib.rs:1066`](contracts/facility/src/lib.rs#L1066) | One-transaction deployment, indexable events, state that does not expire |
 | Upgrades through `update_current_contract` | [`contracts/facility/src/lib.rs:229`](contracts/facility/src/lib.rs#L229) | Admin-controlled code upgrades |
 | Classic DEX path payments | [`sdk/scenario.ts:78`](sdk/scenario.ts#L78) | Test accounts buy real Circle testnet USDC |
-| Fixed signed amounts with in-call refunds | [`contracts/facility/src/lib.rs:1079`](contracts/facility/src/lib.rs#L1079), test [`test.rs:648`](contracts/facility/src/test.rs#L648) | Interest and auction prices move between simulation and execution; signatures must not |
+| Fixed signed amounts with in-call refunds | [`contracts/facility/src/lib.rs:1079`](contracts/facility/src/lib.rs#L1079), test [`test.rs:649`](contracts/facility/src/test.rs#L649) | Interest and auction prices move between simulation and execution; signatures must not |
 
 ## Numbers
 
