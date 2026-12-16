@@ -7,3 +7,6 @@ dist/
 *.log
 test_snapshots/
 .stellar/
+proofs/*failed*.json
+.keeper-state.json
+app/public/wasm/
