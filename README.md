@@ -69,7 +69,7 @@ The script needs only Node and internet access. It funds 7 fresh accounts with f
 |---|---|---|
 | Contract tests | `cargo test --workspace` | 39 passed (facility 29 with the property test, fund 5, oracle 5) |
 | Build the wasm | `make wasm` (Stellar CLI 30) | facility 53 KB, fund 11 KB, oracle 7 KB |
-| End to end on testnet | `npm run demo` | "Done in ~330 s, 36 transactions" |
+| End to end on testnet | `npm run demo` | "Done in about 360 s, 36 transactions" |
 | Fees and timings of a run | `npm run measure` | table in [`docs/measurements.md`](docs/measurements.md) |
 
 Testnet runs to read without running anything: [`proofs/testnet-run.json`](proofs/testnet-run.json) (lifecycle) and [`deployments/testnet.json`](deployments/testnet.json) (live facility, with its deployment transactions).
@@ -94,7 +94,7 @@ Testnet runs to read without running anything: [`proofs/testnet-run.json`](proof
 ## Numbers
 
 - 39 contract tests; the property test checks after every random step that token balance covers pool cash plus amounts owed, that open draws carry exactly the pool's principal, that shares are conserved and that the share price only falls when a loss is booked ([`prop.rs`](contracts/facility/src/test/prop.rs))
-- Lifecycle on testnet: 36 transactions in 334 s including 4 enforced waits (maturity, cure window, auction window, settlement delay), 4.52 XLM of fees in total ([`docs/measurements.md`](docs/measurements.md))
+- Lifecycle on testnet from a fresh clone: 36 transactions in 368 s including 4 enforced waits (maturity, cure window, auction window, settlement delay), 4.57 XLM of fees in total, median confirmation 3.6 s from submission ([`docs/measurements.md`](docs/measurements.md))
 - Wasm: facility 53,409 bytes, fund 11,406 bytes, oracle 7,274 bytes (limit 131,072)
 
 ## On testnet and on mainnet
