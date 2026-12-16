@@ -5,9 +5,7 @@ use nostro_fund::{TreasuryFund, TreasuryFundClient};
 use nostro_oracle::{Asset as OAsset, NavOracle, NavOracleClient};
 use soroban_sdk::{
     symbol_short,
-    testutils::{
-        Address as _, IssuerFlags, Ledger, MockAuth, MockAuthInvoke, MuxedAddress as _,
-    },
+    testutils::{Address as _, IssuerFlags, Ledger, MockAuth, MockAuthInvoke, MuxedAddress as _},
     token::{StellarAssetClient, TokenClient},
     Address, Env, IntoVal, MuxedAddress,
 };
@@ -492,7 +490,10 @@ fn roll_pays_interest_and_extends_maturity() {
     assert!(paid > 0 && paid < 1_000 * U, "only the interest is kept");
     t.warp(6 * DAYS);
     t.nav(NAV0);
-    assert_eq!(t.fac.try_roll(&id, &DAYS, &(1_000 * U)), Err(Ok(err(Error::Overdue))));
+    assert_eq!(
+        t.fac.try_roll(&id, &DAYS, &(1_000 * U)),
+        Err(Ok(err(Error::Overdue)))
+    );
 }
 
 // ---------------- margin calls ----------------
@@ -664,13 +665,21 @@ fn buyer_signature_survives_a_price_move() {
         invoke: &MockAuthInvoke {
             contract: &t.fac_id,
             fn_name: "buy_collateral",
-            args: (t.liquidator.clone(), t.borrower.clone(), t.tmmf.clone(), amount, max_cost)
+            args: (
+                t.liquidator.clone(),
+                t.borrower.clone(),
+                t.tmmf.clone(),
+                amount,
+                max_cost,
+            )
                 .into_val(&t.e),
             sub_invokes: &sub,
         },
     }]);
     let before = t.usdc_t.balance(&t.liquidator);
-    let q = t.fac.buy_collateral(&t.liquidator, &t.borrower, &t.tmmf, &amount, &max_cost);
+    let q = t
+        .fac
+        .buy_collateral(&t.liquidator, &t.borrower, &t.tmmf, &amount, &max_cost);
     assert_eq!(before - t.usdc_t.balance(&t.liquidator), q.cost);
     assert!(q.cost < max_cost);
 }

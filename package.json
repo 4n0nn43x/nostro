@@ -9,8 +9,9 @@
     "demo": "tsx scripts/demo.ts",
     "deploy": "tsx scripts/deploy.ts",
     "keeper": "tsx scripts/keeper.ts",
-    "nav:mainnet": "tsx scripts/redstone.ts",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "tsc --noEmit -p .",
+    "measure": "tsx scripts/measure.ts",
+    "app": "npm --prefix app install && npm --prefix app run wasm && npm --prefix app run dev"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0",

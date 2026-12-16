@@ -1,0 +1,145 @@
+# Architecture
+
+Three Soroban contracts and an off-chain settlement agent.
+
+```mermaid
+flowchart LR
+    subgraph Stellar
+      USDC[USDC SAC]
+      TMMF[tMMF SAC<br/>AUTH_REQUIRED, revocable, clawback]
+      FUND[fund<br/>transfer agent, SAC admin]
+      ORA[oracle<br/>SEP-40 NAV]
+      FAC[facility<br/>credit line]
+    end
+    AGENT[settlement agent<br/>scripts/keeper.ts]
+    RS[RedStone SEP-40<br/>Stellar mainnet]
+    FUND -- set_authorized, mint, clawback --> TMMF
+    FAC -- lastprice --> ORA
+    FAC -- request_redeem, claim --> FUND
+    FAC <-- transfer --> USDC
+    FAC <-- transfer --> TMMF
+    AGENT -- set_price --> ORA
+    AGENT -- reads --> RS
+    AGENT -- getEvents to_muxed_id --> USDC
+    AGENT -- apply_inbound, margin_call, liquidate, redeem --> FAC
+```
+
+## Contracts
+
+| Contract | Source | Role |
+|---|---|---|
+| `facility` | [`contracts/facility/src/lib.rs`](../contracts/facility/src/lib.rs) | Lender pool, borrower credit lines, draws, repayment, margin calls, liquidation, auction, redemption, loss allocation |
+| `fund` | [`contracts/fund/src/lib.rs`](../contracts/fund/src/lib.rs) | Transfer agent of the fund share: holder registry on the share's SAC, NAV, subscription, redemption tickets with a settlement delay |
+| `oracle` | [`contracts/oracle/src/lib.rs`](../contracts/oracle/src/lib.rs) | SEP-40 price feed with RedStone's layout (8 decimals, `PriceData { price, timestamp }`), publisher allow-list, 96 records of history |
+
+The facility talks to the price feed and the redemption desk through two small client traits (`PriceFeed`, `RedemptionDesk`, top of `lib.rs`), so on mainnet it points at RedStone's contract and at the fund issuer's own transfer agent without a code change.
+
+## Roles
+
+| Role | Can do | Cannot do |
+|---|---|---|
+| admin | `set_roles`, `set_params`, `set_collateral`, `withdraw_reserve` (up to the reserve balance), `upgrade` | Move lender cash or borrower collateral |
+| operator (credit desk) | `set_borrower` (limit, rate, active), `set_calendar`, `set_holidays`, `set_paused` | Same |
+| agent (settlement) | `apply_inbound`: attribute a W-address transfer to its draw, only up to the unallocated balance | Take funds out |
+| anyone | `margin_call`, `cure`, `liquidate`, `redeem_collateral`, `claim_redemption`, `resolve`, `process_queue`, `repay` (own funds), `settle_default` (own funds) | Act before the conditions hold: every risk call checks the borrower's state itself |
+
+Borrowers sign their own `deposit_collateral`, `withdraw_collateral`, `draw` and `roll`. Lenders sign `deposit`, `withdraw`, `request_withdraw`, `transfer_shares`. A test runs every role-gated call with no authorization and expects a refusal ([`test.rs`](../contracts/facility/src/test.rs), `privileged_calls_need_their_role`).
+
+## Accounting
+
+The pool keeps its own ledger and never reads its token balance to price shares, so a donation cannot move the share price.
+
+```
+lender_assets = cash − reserve + principal + interest × (1 − reserve_bps) + in_default
+share_price   = (lender_assets + 1) / (shares + 1)      one virtual share and one virtual unit of cash
+```
+
+| Field | Meaning |
+|---|---|
+| `cash` | USDC the pool holds for lenders and the reserve |
+| `reserve` | First-loss reserve: `reserve_bps` of every interest payment |
+| `principal`, `interest` | Open draws: principal and interest accrued to now (per second, simple interest at each draw's rate, tracked in aggregate through `weight = Σ principal × rate`) |
+| `in_default` | Claims of lots still being worked out |
+| `owed` | Cash that belongs to a defaulted borrower (auction or redemption surplus) until `resolve` returns it |
+| `losses` | Shortfalls lenders absorbed after the reserve |
+
+`unallocated = balance − cash − owed` is cash that arrived by plain transfer (W-address repayments) and has not been attributed yet. `apply_inbound` can only consume that amount.
+
+The property test ([`test/prop.rs`](../contracts/facility/src/test/prop.rs)) runs 64 random sequences of up to 60 operations (deposits, withdrawals, queued exits, pledges, releases, draws, repayments, W-address repayments, rolls, NAV moves, time jumps, margin calls, cures, liquidations, auction fills, redemptions, claims, resolutions) and checks after every step:
+
+1. token balance ≥ `cash + owed`
+2. Σ principal of open draws = `principal`
+3. Σ lender shares = `shares`
+4. share price does not fall unless `losses` grew
+
+## Lifecycle of a draw
+
+```mermaid
+stateDiagram-v2
+    [*] --> Open: draw (market open, NAV fresh, within limit and LTV)
+    Open --> Open: repay (partial), roll (before maturity, interest paid)
+    Open --> Closed: repay in full, or transfer to W address + apply_inbound
+    Open --> Called: margin_call (overdue, or debt > liq value)
+    Called --> Open: cure (debt ≤ LTV value, nothing overdue)
+    Called --> Lot: liquidate (after grace_period)
+    Lot --> Lot: buy_collateral (auction), redeem_collateral, claim_redemption, settle_default
+    Lot --> [*]: resolve
+```
+
+### Gates on new credit
+
+`draw` and `roll` need, besides the borrower's signature and limit:
+
+- the facility not paused;
+- the market open: the weekday is not in `closed_weekdays` at `utc_offset`, the day is not a stored holiday, and the time of day is inside `[open_from, open_to)`;
+- a NAV younger than `max_price_age` for every pledged asset;
+- debt after the draw ≤ Σ collateral value × `ltv_bps`.
+
+Repayment is never gated: borrowers can always pay back.
+
+### Repayment by W address
+
+Each draw has its own muxed contract address, `W(facility, draw_id)` ([`sdk/nostro.ts`](../sdk/nostro.ts), `muxedContract`). A bank, anchor or wallet pays it with a plain USDC transfer. The USDC contract emits the transfer with `to_muxed_id = draw_id`; the agent scans those events (`inboundTransfers`) and calls `apply_inbound(draw_id, amount)`. The facility checks the amount against unallocated cash, so the agent cannot invent a repayment, and any excess over the debt stays unallocated.
+
+### Default
+
+1. **Margin call.** Anyone can call `margin_call` when a draw is past maturity or debt exceeds collateral value × `liq_bps` at a price younger than `liq_price_age`. The borrower gets `grace_period` to repay or pledge more, then anyone can call `cure`.
+2. **Liquidation.** After the grace period, `liquidate` moves all pledged collateral into a lot. The lot's debt is principal plus interest net of the reserve's share; the pool books it as `in_default`, so the share price does not move.
+3. **Auction.** For `auction_duration` the lot sells at NAV minus a discount that grows linearly from `auction_start_bps` to `auction_max_bps`. The facility sends shares with a plain SAC transfer, which only succeeds when the fund approved the buyer. Sales stop at what the debt needs. The buyer authorizes `max_cost` and gets the difference back, because the price moves between simulation and execution.
+4. **Redemption.** After the auction window anyone can call `redeem_collateral`. The facility pre-authorizes the fund's `burn` of its shares with `authorize_as_current_contract`, receives a ticket, and `claim_redemption` collects the cash after the fund's settlement delay.
+5. **Resolution.** `resolve` closes the lot. If the debt is paid, remaining shares and any surplus go back to the borrower. If collateral ran out first, the reserve covers the shortfall and lenders take the rest as `losses`.
+
+## Lender exits
+
+`withdraw` pays out at once from free cash. When cash is lent out, `request_withdraw` locks the shares in a FIFO queue; `process_queue` (anyone) pays the head of the queue as repayments arrive. A lender can also sell the position: `transfer_shares`.
+
+## Parameters
+
+| Parameter | Shared testnet deployment | Demo run | Meaning |
+|---|---|---|---|
+| `max_price_age` | 36 h | 24 h | NAV age allowed for new credit and cures |
+| `liq_price_age` | 4 days | 4 days | NAV age allowed for margin calls and liquidation (covers a long weekend) |
+| `max_tenor` | 7 days | 7 days | Longest draw |
+| `grace_period` | 24 h | 30 s | Time to cure a margin call |
+| `reserve_bps` | 10% | 10% | Share of interest that funds the first-loss reserve |
+| `auction_start_bps` → `auction_max_bps` | 1% → 5% | 1% → 5% | Auction discount to NAV |
+| `auction_duration` | 6 h | 60 s | Auction window before redemption opens |
+| collateral `ltv_bps` / `liq_bps` | 90% / 95% | 90% / 95% | Borrowing limit and margin-call threshold per asset |
+| calendar | closed Saturday and Sunday, UTC−5, 13 US bond market holidays through 2027 | open every day | When new credit is allowed |
+
+The demo shortens the waits so the whole lifecycle fits in about six minutes.
+
+## Settlement agent
+
+[`scripts/keeper.ts`](../scripts/keeper.ts) runs one pass per minute (or once with `--once`):
+
+1. Mirror the USDY NAV from RedStone on mainnet to the testnet oracle when it changes, or every hour.
+2. Scan USDC transfer events to the facility's W addresses and apply each new one.
+3. For each borrower: open margin calls, cure, liquidate; for each lot: redeem after the auction, claim matured tickets, resolve.
+4. Pay the withdrawal queue.
+
+Every step goes through the same contract checks a stranger would face; the agent's only privilege is `apply_inbound`, bounded by unallocated cash.
+
+## Upgrades
+
+All three contracts upgrade through the admin with `update_current_contract(ContractExecutable::Wasm(hash))`. Their storage entries extend their TTL on every write.

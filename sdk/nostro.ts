@@ -42,7 +42,7 @@ export const U = 10_000_000n; // one unit of a 7-decimal token
 
 // ----------------------------------------------------------------- steps
 
-export type Step = { step: string; hash?: string; url?: string; note?: string; at: string; section?: string };
+export type Step = { step: string; hash?: string; url?: string; note?: string; at: string; ms?: number; section?: string };
 export type Proof = {
   network: string;
   rpc: string;
@@ -74,8 +74,8 @@ export function onStep(fn: Sink) {
 
 export const txUrl = (h: string) => `${NET.explorer}/tx/${h}`;
 
-export function log(step: string, h?: string, note?: string) {
-  const s: Step = { step, hash: h, url: h ? txUrl(h) : undefined, note, at: new Date().toISOString() };
+export function log(step: string, h?: string, note?: string, ms?: number) {
+  const s: Step = { step, hash: h, url: h ? txUrl(h) : undefined, note, at: new Date().toISOString(), ms };
   proof.steps.push(s);
   sink(s);
 }
@@ -99,11 +99,12 @@ export async function fund(kp: Keypair) {
 }
 
 async function send(tx: Parameters<typeof server.sendTransaction>[0], label: string) {
+  const t0 = Date.now();
   const r = await server.sendTransaction(tx);
   if (r.status === "ERROR") throw new Error(`${label}: ${r.errorResult?.toXDR("base64")}`);
   const f = await server.pollTransaction(r.hash, { attempts: 60 });
   if (f.status !== "SUCCESS") throw new Error(`${label}: ${f.status} ${r.hash}`);
-  return { hash: r.hash, res: f as rpc.Api.GetSuccessfulTransactionResponse };
+  return { hash: r.hash, res: f as rpc.Api.GetSuccessfulTransactionResponse, ms: Date.now() - t0 };
 }
 
 /** Submit classic operations signed by `kp`. */
@@ -114,7 +115,7 @@ export async function classic(kp: Keypair, ops: xdr.Operation[], label: string, 
   const tx = b.build();
   tx.sign(kp);
   const out = await send(tx, label);
-  log(label, out.hash, note);
+  log(label, out.hash, note, out.ms);
   return out;
 }
 
@@ -128,7 +129,7 @@ export async function hostFn(kp: Keypair, op: xdr.Operation, label: string, quie
   const prepared = await server.prepareTransaction(tx);
   prepared.sign(kp);
   const out = await send(prepared, label);
-  if (!quiet) log(label, out.hash);
+  if (!quiet) log(label, out.hash, undefined, out.ms);
   return out;
 }
 
@@ -195,9 +196,10 @@ export async function deploy(kp: Keypair, name: string, wasmHash: string, args: 
     rpcUrl: NET.rpcUrl,
     ...signer(kp),
   });
+  const t0 = Date.now();
   const sent = await tx.signAndSend();
   const id = (sent.result as unknown as contract.Client).options.contractId;
-  log(`deploy ${name}`, sent.sendTransactionResponse?.hash, id);
+  log(`deploy ${name}`, sent.sendTransactionResponse?.hash, id, Date.now() - t0);
   proof.contracts[name] = id;
   return id;
 }
@@ -221,10 +223,11 @@ export function facilityError(e: unknown): string {
 export async function call(c: Ctr, method: string, args: Record<string, unknown>, label: string, note?: string) {
   const tx = await c[method](args);
   if (rpc.Api.isSimulationError(tx.simulation)) throw new Error(`${label}: ${facilityError(tx.simulation.error)}`);
+  const t0 = Date.now();
   const sent = await tx.signAndSend();
   const r = sent.getTransactionResponse;
   if (!r || r.status !== "SUCCESS") throw new Error(`${label}: transaction ${r?.status ?? "not confirmed"}`);
-  log(label, sent.sendTransactionResponse?.hash, note);
+  log(label, sent.sendTransactionResponse?.hash, note, Date.now() - t0);
   try {
     return sent.result;
   } catch {
@@ -261,7 +264,7 @@ export async function sacTransfer(kp: Keypair, sac: string, to: string, amount: 
     args: [new Address(kp.publicKey()).toScVal(), Address.fromString(to).toScVal(), nativeToScVal(amount, { type: "i128" })],
   });
   const out = await hostFn(kp, op, label, true);
-  log(label, out.hash, note);
+  log(label, out.hash, note, out.ms);
   return out;
 }
 
