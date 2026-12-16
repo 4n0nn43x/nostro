@@ -1,0 +1,346 @@
+{
+  "network": "testnet",
+  "rpc": "https://soroban-testnet.stellar.org",
+  "started": "2026-12-16T20:39:23.320Z",
+  "finished": "2026-12-16T20:45:15.820Z",
+  "contracts": {
+    "tmmf": "CAKWR2T74YGRQ4KAHWUBNKPTPIPVYKGDNYQXFTIJAEAIA2CUXAOH5GIY",
+    "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "fund": "CBTAIC2FXGMHEWAYRDLUPCQDSPTXN57F4FGNXBXJPFM67ZJ7CQYES43T",
+    "oracle": "CA43A2MLEF4XPCOBVFMIWNIUQAQOP6XLD5V5LA7CJFB5WFLBSWSURRXH",
+    "facility": "CD73NYS7JOXLTBK5E6JTZBJ2ENOXAFF5M4YWQ3Y4VJRDWWWKE4MREITT"
+  },
+  "accounts": {
+    "desk": "GAKYFLKO6BYHVSPHFXQYS3HI4UESIQ5U4BEZ4SMA7H7G2P4C4ABRZ5CS",
+    "issuer": "GDOW3YFY7PPIYIZQ6TJXXDIZR3YP3O6DM5KRYJATREPV2B3HXQRHO72F",
+    "lender": "GDIWULRY7WQOFJHCK3OGJB5PEWSNRGWSP6JHEWY5D2ZRZOJU2WRJZVK3",
+    "borrower": "GDX6KOPPKCZGJ6ENZHF7KA6X44NZBWYP4ELBUCC6FD76EZGINBAJKYO4",
+    "liquidator": "GDXBAZEOX2QESD53PNWF5X3SYN4QH4B3DED3ML6QW56QQIB3BMVKF6LR",
+    "bank": "GCJEUEDZSFX2EGPCRDM2YE4KMRKSNU5RWSJJ45DO225XRO4LXNB6QLOM",
+    "payout": "GB5GN3R26WUKFO6NQM3FY5TAF3S4MN35NCY6WSQVDPCCR6KMIM34Z4YC"
+  },
+  "facts": {
+    "usdy_nav_mainnet": "115691246 (8 dp) at 2026-12-16T13:10:20.000Z",
+    "repayment_address_draw_1": "WD73NYS7JOXLTBK5E6JTZBJ2ENOXAFF5M4YWQ3Y4VJRDWWWKE4MREAAAAAAAAAAAAHRPG",
+    "holiday_gate": "MarketClosed",
+    "auction": "1,200.0000 tMMF for 1,355.9476 USDC at 233 bps discount",
+    "final_pool": "{\"acc_ts\":\"1797453914\",\"cash\":\"108\",\"in_default\":\"0\",\"interest\":\"0\",\"losses\":\"0\",\"next_draw\":\"3\",\"owed\":\"0\",\"principal\":\"0\",\"q_head\":\"0\",\"q_tail\":\"0\",\"queued\":\"0\",\"reserve\":\"107\",\"shares\":\"0\",\"weight\":\"0\"}",
+    "lender_out": "8,000.0007897",
+    "duration_seconds": "352"
+  },
+  "steps": [
+    {
+      "step": "7 accounts funded",
+      "note": "desk, issuer, lender, borrower, liquidator, bank, payout",
+      "at": "2026-12-16T20:39:32.031Z"
+    },
+    {
+      "step": "USDC trustline",
+      "hash": "376c5356abd36052a846f0046db3a86ad927effcf224553b289d1896eb032a86",
+      "url": "https://stellar.expert/explorer/testnet/tx/376c5356abd36052a846f0046db3a86ad927effcf224553b289d1896eb032a86",
+      "note": "payout partner",
+      "at": "2026-12-16T20:39:35.285Z"
+    },
+    {
+      "step": "trustline + swap XLM->USDC",
+      "hash": "a7ccbcb7ac892865d57264548a85f3828d6c5c287afa18b4cbe4ff59883a9484",
+      "url": "https://stellar.expert/explorer/testnet/tx/a7ccbcb7ac892865d57264548a85f3828d6c5c287afa18b4cbe4ff59883a9484",
+      "note": "lender",
+      "at": "2026-12-16T20:39:35.308Z"
+    },
+    {
+      "step": "trustline + swap XLM->USDC",
+      "hash": "3b7aeff9cc2d2f4c06c38d22dbec4db41acb72ab24b61321ca8074524026a140",
+      "url": "https://stellar.expert/explorer/testnet/tx/3b7aeff9cc2d2f4c06c38d22dbec4db41acb72ab24b61321ca8074524026a140",
+      "note": "settlement bank",
+      "at": "2026-12-16T20:39:35.310Z"
+    },
+    {
+      "step": "trustline + swap XLM->USDC",
+      "hash": "d4a88c9ceaa4195f6d0013da97b0263840a9d5e6717785183e5d7e62f93bb298",
+      "url": "https://stellar.expert/explorer/testnet/tx/d4a88c9ceaa4195f6d0013da97b0263840a9d5e6717785183e5d7e62f93bb298",
+      "note": "borrower",
+      "at": "2026-12-16T20:39:35.340Z"
+    },
+    {
+      "step": "trustline + swap XLM->USDC",
+      "hash": "9cfc665d9db29403a5270526fda3e3a190a74395d3c6cf463321aec3f7a86c11",
+      "url": "https://stellar.expert/explorer/testnet/tx/9cfc665d9db29403a5270526fda3e3a190a74395d3c6cf463321aec3f7a86c11",
+      "note": "liquidator",
+      "at": "2026-12-16T20:39:35.538Z"
+    },
+    {
+      "step": "nostro_oracle.wasm already on testnet",
+      "note": "de605256998b4b29",
+      "at": "2026-12-16T20:39:35.745Z"
+    },
+    {
+      "step": "upload nostro_fund.wasm",
+      "hash": "796184e450dfcd2a58a45a793f1765e99e30e1c8caaaf4d812383c990e613648",
+      "url": "https://stellar.expert/explorer/testnet/tx/796184e450dfcd2a58a45a793f1765e99e30e1c8caaaf4d812383c990e613648",
+      "at": "2026-12-16T20:39:40.519Z"
+    },
+    {
+      "step": "upload nostro_facility.wasm",
+      "hash": "7b69276564ea0cc1a17e56050473dc205eb4c20c6385d67cd7db3a5e22fe36a3",
+      "url": "https://stellar.expert/explorer/testnet/tx/7b69276564ea0cc1a17e56050473dc205eb4c20c6385d67cd7db3a5e22fe36a3",
+      "at": "2026-12-16T20:39:45.872Z"
+    },
+    {
+      "step": "issuer sets authorization flags",
+      "hash": "50f74171836a02fd25b71dcbfa914fa5b89aab72d91f794048f1bac95390766b",
+      "url": "https://stellar.expert/explorer/testnet/tx/50f74171836a02fd25b71dcbfa914fa5b89aab72d91f794048f1bac95390766b",
+      "at": "2026-12-16T20:39:50.065Z"
+    },
+    {
+      "step": "deploy tMMF Stellar Asset Contract",
+      "hash": "86014d24e39aae8e83bd08343d38c2d5108da39d65ec9e345c26567f84362eeb",
+      "url": "https://stellar.expert/explorer/testnet/tx/86014d24e39aae8e83bd08343d38c2d5108da39d65ec9e345c26567f84362eeb",
+      "at": "2026-12-16T20:39:55.685Z"
+    },
+    {
+      "step": "read live USDY NAV from RedStone on mainnet",
+      "note": "1.15691246 USD",
+      "at": "2026-12-16T20:39:56.245Z"
+    },
+    {
+      "step": "deploy fund",
+      "hash": "134d9b10b4c68d3179969e1ca9f271de7ba0946fa0cc8703192aa0088a7d4539",
+      "url": "https://stellar.expert/explorer/testnet/tx/134d9b10b4c68d3179969e1ca9f271de7ba0946fa0cc8703192aa0088a7d4539",
+      "note": "CBTAIC2FXGMHEWAYRDLUPCQDSPTXN57F4FGNXBXJPFM67ZJ7CQYES43T",
+      "at": "2026-12-16T20:40:00.191Z"
+    },
+    {
+      "step": "issuer hands the tMMF SAC admin role to the fund contract",
+      "hash": "1af411af3d5cb5381a70eac6795d748a6ea70dbf718cfc25ae4db63b3a2b784c",
+      "url": "https://stellar.expert/explorer/testnet/tx/1af411af3d5cb5381a70eac6795d748a6ea70dbf718cfc25ae4db63b3a2b784c",
+      "at": "2026-12-16T20:40:06.660Z"
+    },
+    {
+      "step": "deploy oracle",
+      "hash": "4f1a4ecbfcd25b37d5e78172768fcd43391495059022969ed3cd2a154a7c1a13",
+      "url": "https://stellar.expert/explorer/testnet/tx/4f1a4ecbfcd25b37d5e78172768fcd43391495059022969ed3cd2a154a7c1a13",
+      "note": "CA43A2MLEF4XPCOBVFMIWNIUQAQOP6XLD5V5LA7CJFB5WFLBSWSURRXH",
+      "at": "2026-12-16T20:40:10.590Z"
+    },
+    {
+      "step": "register NAV publisher",
+      "hash": "df7ee08d78fadce9c66ca2947691082de0b7fefe6438a08a8cb6b899a6ebbd02",
+      "url": "https://stellar.expert/explorer/testnet/tx/df7ee08d78fadce9c66ca2947691082de0b7fefe6438a08a8cb6b899a6ebbd02",
+      "at": "2026-12-16T20:40:16.781Z"
+    },
+    {
+      "step": "publish tMMF NAV = live USDY NAV",
+      "hash": "076caadeea4c40d8e6a37e22ee9a222525ac73b2c2246db2ff655cbc47dc3020",
+      "url": "https://stellar.expert/explorer/testnet/tx/076caadeea4c40d8e6a37e22ee9a222525ac73b2c2246db2ff655cbc47dc3020",
+      "at": "2026-12-16T20:40:20.508Z"
+    },
+    {
+      "step": "deploy facility",
+      "hash": "33fb82286313941937b329e2752d4868305097cf0581cb07bf0d6a729eca8eed",
+      "url": "https://stellar.expert/explorer/testnet/tx/33fb82286313941937b329e2752d4868305097cf0581cb07bf0d6a729eca8eed",
+      "note": "CD73NYS7JOXLTBK5E6JTZBJ2ENOXAFF5M4YWQ3Y4VJRDWWWKE4MREITT",
+      "at": "2026-12-16T20:40:27.018Z"
+    },
+    {
+      "step": "list tMMF as collateral",
+      "hash": "5b9383fa937be8381fdb9737fa8a564e30b48af68d76e3725b11318f62dd1688",
+      "url": "https://stellar.expert/explorer/testnet/tx/5b9383fa937be8381fdb9737fa8a564e30b48af68d76e3725b11318f62dd1688",
+      "note": "LTV 90%, liquidation 95%, redemption desk = fund",
+      "at": "2026-12-16T20:40:30.781Z"
+    },
+    {
+      "step": "tMMF trustline",
+      "hash": "208f2f24e3819ed23d855da932aa7fd0c1aec7658383ce59d0b29cdb5a05c34d",
+      "url": "https://stellar.expert/explorer/testnet/tx/208f2f24e3819ed23d855da932aa7fd0c1aec7658383ce59d0b29cdb5a05c34d",
+      "note": "borrower",
+      "at": "2026-12-16T20:40:34.986Z"
+    },
+    {
+      "step": "tMMF trustline",
+      "hash": "26b217d6f3d164646f568aa5671dd5790b4fcee7dced85d92559f8e840aa87e3",
+      "url": "https://stellar.expert/explorer/testnet/tx/26b217d6f3d164646f568aa5671dd5790b4fcee7dced85d92559f8e840aa87e3",
+      "note": "liquidator",
+      "at": "2026-12-16T20:40:35.222Z"
+    },
+    {
+      "step": "fund approves the facility as a holder",
+      "hash": "ce391199dbd15fac249053e053c62cedaf39c8f8a93152016aab7a03243c8505",
+      "url": "https://stellar.expert/explorer/testnet/tx/ce391199dbd15fac249053e053c62cedaf39c8f8a93152016aab7a03243c8505",
+      "at": "2026-12-16T20:40:41.387Z"
+    },
+    {
+      "step": "fund approves the borrower (KYB)",
+      "hash": "b3dae8e5fd6c31fdb74217e3047840c27b270e347573c8a18cac62b833fe57b9",
+      "url": "https://stellar.expert/explorer/testnet/tx/b3dae8e5fd6c31fdb74217e3047840c27b270e347573c8a18cac62b833fe57b9",
+      "at": "2026-12-16T20:40:45.160Z"
+    },
+    {
+      "step": "fund approves the liquidator",
+      "hash": "fe503517945e6cd8be188251c762c835d9c3da74a1e0f49763785f910d9dcfa0",
+      "url": "https://stellar.expert/explorer/testnet/tx/fe503517945e6cd8be188251c762c835d9c3da74a1e0f49763785f910d9dcfa0",
+      "at": "2026-12-16T20:40:51.333Z"
+    },
+    {
+      "step": "borrower parks 5,000 USDC of treasury in the fund",
+      "hash": "7ba2c937323622bd9495ae16c319b667088ec940c20b7d862119527b0e7eb2ba",
+      "url": "https://stellar.expert/explorer/testnet/tx/7ba2c937323622bd9495ae16c319b667088ec940c20b7d862119527b0e7eb2ba",
+      "at": "2026-12-16T20:40:55.051Z"
+    },
+    {
+      "step": "borrower holds tMMF",
+      "note": "4,321.8481 shares",
+      "at": "2026-12-16T20:40:55.066Z"
+    },
+    {
+      "step": "credit desk approves the borrower",
+      "hash": "5ec398d696f3cd919f40d5db78cc5540ab3b5297c28ccf97d990505f84c324ca",
+      "url": "https://stellar.expert/explorer/testnet/tx/5ec398d696f3cd919f40d5db78cc5540ab3b5297c28ccf97d990505f84c324ca",
+      "note": "limit 6,000 USDC at 9% APR",
+      "at": "2026-12-16T20:41:01.328Z"
+    },
+    {
+      "step": "lender deposits 8,000 USDC",
+      "hash": "4247bb70aae0554b8f3333ef30bac843f80655b884c629372c0842426c06649c",
+      "url": "https://stellar.expert/explorer/testnet/tx/4247bb70aae0554b8f3333ef30bac843f80655b884c629372c0842426c06649c",
+      "at": "2026-12-16T20:41:05.371Z"
+    },
+    {
+      "step": "borrower pledges 4,000 tMMF",
+      "hash": "17cd2222109f89d152fe7353be23ab0995dd38a9a29f32875fc4c688f7ff8dec",
+      "url": "https://stellar.expert/explorer/testnet/tx/17cd2222109f89d152fe7353be23ab0995dd38a9a29f32875fc4c688f7ff8dec",
+      "at": "2026-12-16T20:41:11.631Z"
+    },
+    {
+      "step": "draw 2,500 USDC paid straight to the payout partner's M address",
+      "hash": "2aa1dcb1bfa1483612b437978e4c692ae4b800a405ee95d6eb180fc5bb6f4742",
+      "url": "https://stellar.expert/explorer/testnet/tx/2aa1dcb1bfa1483612b437978e4c692ae4b800a405ee95d6eb180fc5bb6f4742",
+      "note": "MB5GN3R26WUK...",
+      "at": "2026-12-16T20:41:16.283Z"
+    },
+    {
+      "step": "payout partner received",
+      "note": "2,500.00 USDC on sub-account 7",
+      "at": "2026-12-16T20:41:16.901Z"
+    },
+    {
+      "step": "settlement bank pays the draw's W address",
+      "hash": "4a1d61c3c643e7f6b058e59d28328d3e2f1e7520234df3c669ac2eb796a97f8f",
+      "url": "https://stellar.expert/explorer/testnet/tx/4a1d61c3c643e7f6b058e59d28328d3e2f1e7520234df3c669ac2eb796a97f8f",
+      "note": "WD73NYS7JOXL...",
+      "at": "2026-12-16T20:41:25.782Z"
+    },
+    {
+      "step": "agent reads to_muxed_id from the USDC transfer event",
+      "note": "draw 1, 2,500.0100 USDC",
+      "at": "2026-12-16T20:41:25.978Z"
+    },
+    {
+      "step": "agent attributes the payment: draw 1 closed",
+      "hash": "1352ef82af237e28197ce47c6205e534f80d94c7507768ab4a1a23d207e587ef",
+      "url": "https://stellar.expert/explorer/testnet/tx/1352ef82af237e28197ce47c6205e534f80d94c7507768ab4a1a23d207e587ef",
+      "at": "2026-12-16T20:41:29.897Z"
+    },
+    {
+      "step": "unallocated cash left",
+      "note": "0.0098 USDC (overpayment, kept for the next draw)",
+      "at": "2026-12-16T20:41:30.376Z"
+    },
+    {
+      "step": "operator marks today a market holiday",
+      "hash": "ae441d6eaff4d34ec7f057c83ad7f50ca5ce6340dc0e6e05420a0c2499833821",
+      "url": "https://stellar.expert/explorer/testnet/tx/ae441d6eaff4d34ec7f057c83ad7f50ca5ce6340dc0e6e05420a0c2499833821",
+      "at": "2026-12-16T20:41:36.645Z"
+    },
+    {
+      "step": "draw refused",
+      "note": "MarketClosed",
+      "at": "2026-12-16T20:41:37.105Z"
+    },
+    {
+      "step": "operator reopens the market",
+      "hash": "cb10b2b2e1b8eda9f2e987779a06568e77beb3d19641469717b16b3e9ec1a791",
+      "url": "https://stellar.expert/explorer/testnet/tx/cb10b2b2e1b8eda9f2e987779a06568e77beb3d19641469717b16b3e9ec1a791",
+      "at": "2026-12-16T20:41:40.839Z"
+    },
+    {
+      "step": "draw 3,000 USDC for 40 seconds",
+      "hash": "bf00b334c8127a1f88d5c52f97f60d0079744c415ba3e79dfe7848d37f609764",
+      "url": "https://stellar.expert/explorer/testnet/tx/bf00b334c8127a1f88d5c52f97f60d0079744c415ba3e79dfe7848d37f609764",
+      "at": "2026-12-16T20:41:44.738Z"
+    },
+    {
+      "step": "anyone opens a margin call on the overdue borrower",
+      "hash": "c8e6d6913403e087a5cade21c3072de45d69e3f7abd0ba1c7cf1053fed1dcab2",
+      "url": "https://stellar.expert/explorer/testnet/tx/c8e6d6913403e087a5cade21c3072de45d69e3f7abd0ba1c7cf1053fed1dcab2",
+      "at": "2026-12-16T20:42:36.863Z"
+    },
+    {
+      "step": "liquidation refused during the cure window",
+      "note": "GracePeriod",
+      "at": "2026-12-16T20:42:37.353Z"
+    },
+    {
+      "step": "seize the pledged tMMF into a lot",
+      "hash": "6c308cf336a7558866284d57a347e4a9606235721628456717b973ee88327d87",
+      "url": "https://stellar.expert/explorer/testnet/tx/6c308cf336a7558866284d57a347e4a9606235721628456717b973ee88327d87",
+      "at": "2026-12-16T20:43:14.825Z"
+    },
+    {
+      "step": "lenders' claim on the lot",
+      "note": "3,000.0006 USDC",
+      "at": "2026-12-16T20:43:14.825Z"
+    },
+    {
+      "step": "liquidator buys 1,200 tMMF",
+      "hash": "2d46fe8bac53dda3a433c4f392ccb383b8cd641e52b0b625b15a322e95a0b681",
+      "url": "https://stellar.expert/explorer/testnet/tx/2d46fe8bac53dda3a433c4f392ccb383b8cd641e52b0b625b15a322e95a0b681",
+      "note": "quoted 2% under NAV, max cost 1,374.13 USDC",
+      "at": "2026-12-16T20:43:37.151Z"
+    },
+    {
+      "step": "auction fill",
+      "note": "1,200.0000 tMMF for 1,355.9476 USDC at 233 bps discount",
+      "at": "2026-12-16T20:43:37.151Z"
+    },
+    {
+      "step": "facility redeems only what the debt still needs",
+      "hash": "046738bb53bdf1bc4df8a490499e5fc396e27fd01792defdfbe384ff98254a5a",
+      "url": "https://stellar.expert/explorer/testnet/tx/046738bb53bdf1bc4df8a490499e5fc396e27fd01792defdfbe384ff98254a5a",
+      "at": "2026-12-16T20:44:24.779Z"
+    },
+    {
+      "step": "claim redemption proceeds",
+      "hash": "84df4f19da36511888b31bf7561a5714023b12304ff1f597c6055f0ded35fd67",
+      "url": "https://stellar.expert/explorer/testnet/tx/84df4f19da36511888b31bf7561a5714023b12304ff1f597c6055f0ded35fd67",
+      "at": "2026-12-16T20:45:06.808Z"
+    },
+    {
+      "step": "redemption paid",
+      "note": "1,644.0530 USDC",
+      "at": "2026-12-16T20:45:06.809Z"
+    },
+    {
+      "step": "lot after recovery",
+      "note": "debt 0.0000, surplus 0.0000 USDC",
+      "at": "2026-12-16T20:45:07.261Z"
+    },
+    {
+      "step": "resolve: unsold tMMF and surplus go back to the borrower",
+      "hash": "b0bd6bf1da9c53b4acd5e4790e6e79a2d0070e403fba22044a10a2214cfdceb0",
+      "url": "https://stellar.expert/explorer/testnet/tx/b0bd6bf1da9c53b4acd5e4790e6e79a2d0070e403fba22044a10a2214cfdceb0",
+      "at": "2026-12-16T20:45:11.154Z"
+    },
+    {
+      "step": "lender withdraws every share",
+      "hash": "4d79655fbd04debd5e88750eeb0f334d271939fa603ec19a695db8a0d9caae21",
+      "url": "https://stellar.expert/explorer/testnet/tx/4d79655fbd04debd5e88750eeb0f334d271939fa603ec19a695db8a0d9caae21",
+      "at": "2026-12-16T20:45:15.403Z"
+    },
+    {
+      "step": "lender result",
+      "note": "deposited 8,000.00, withdrew 8,000.0007897 USDC, share price 1.0000000",
+      "at": "2026-12-16T20:45:15.403Z"
+    }
+  ]
+}

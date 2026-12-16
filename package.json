@@ -1,0 +1,21 @@
+{
+  "name": "nostro",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.12" },
+  "scripts": {
+    "demo": "tsx scripts/demo.ts",
+    "deploy": "tsx scripts/deploy.ts",
+    "keeper": "tsx scripts/keeper.ts",
+    "nav:mainnet": "tsx scripts/redstone.ts",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "^17.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}

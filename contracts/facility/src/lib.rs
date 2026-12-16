@@ -537,7 +537,10 @@ impl Facility {
         id
     }
 
-    /// Repay a draw, interest first. Anyone may pay for a borrower.
+    /// Repay a draw, interest first. Anyone may pay for a borrower. The payer
+    /// authorizes `amount`; anything above the debt is refunded in the same
+    /// call, so an exact payoff can be signed although interest accrues
+    /// between simulation and execution.
     pub fn repay(e: Env, payer: Address, draw_id: u64, amount: i128) -> i128 {
         payer.require_auth();
         if amount <= 0 {
@@ -547,7 +550,7 @@ impl Facility {
         let mut d = load_draw(&e, draw_id);
         accrue_draw(&mut d, e.ledger().timestamp());
         let pay = amount.min(d.principal + d.interest);
-        cash_token(&e).transfer(&payer, e.current_contract_address(), &pay);
+        pull(&e, &payer, amount, pay);
         apply_payment(&e, &mut p, draw_id, &mut d, pay, false);
         save_pool(&e, &p);
         pay
@@ -574,9 +577,10 @@ impl Facility {
         pay
     }
 
-    /// Extend a draw before maturity: the borrower pays accrued interest and
-    /// the principal rolls for a new tenor, if the position is within limits.
-    pub fn roll(e: Env, draw_id: u64, tenor: u64) -> u64 {
+    /// Extend a draw before maturity: the borrower pays accrued interest (at
+    /// most `max_interest`, the excess is refunded) and the principal rolls
+    /// for a new tenor, if the position is within limits.
+    pub fn roll(e: Env, draw_id: u64, tenor: u64, max_interest: i128) -> u64 {
         let mut d = load_draw(&e, draw_id);
         let borrower = d.borrower.clone();
         borrower.require_auth();
@@ -602,8 +606,11 @@ impl Facility {
         let mut p = load_pool(&e);
         accrue_draw(&mut d, now);
         let interest = d.interest;
+        if interest > max_interest {
+            fail(&e, Error::SlippageExceeded);
+        }
+        pull(&e, &borrower, max_interest, interest);
         if interest > 0 {
-            cash_token(&e).transfer(&borrower, e.current_contract_address(), &interest);
             take_interest(&mut p, &mut d, interest, prm.reserve_bps);
         }
         d.maturity = now + tenor;
@@ -733,7 +740,9 @@ impl Facility {
 
     /// Buy seized collateral at the Dutch auction price. Only holders the fund
     /// issuer approved can receive the shares: the asset contract enforces it.
-    /// Never sells more than the remaining debt needs.
+    /// Never sells more than the remaining debt needs. The buyer authorizes
+    /// `max_cost` and is refunded the difference, since the price falls
+    /// between simulation and execution.
     pub fn buy_collateral(
         e: Env,
         buyer: Address,
@@ -749,7 +758,7 @@ impl Facility {
             fail(&e, Error::SlippageExceeded);
         }
         let me = e.current_contract_address();
-        cash_token(&e).transfer(&buyer, &me, &q.cost);
+        pull(&e, &buyer, max_cost, q.cost);
         TokenClient::new(&e, &asset).transfer(&me, &buyer, &q.amount);
         let left = lot.collateral.get(asset.clone()).unwrap_or(0) - q.amount;
         lot.collateral.set(asset.clone(), left);
@@ -853,7 +862,7 @@ impl Facility {
         if pay <= 0 {
             fail(&e, Error::BadAmount);
         }
-        cash_token(&e).transfer(&payer, e.current_contract_address(), &pay);
+        pull(&e, &payer, amount, pay);
         let mut p = load_pool(&e);
         recover(&e, &borrower, &mut lot, &mut p, pay);
         save_pool(&e, &p);
@@ -1062,6 +1071,21 @@ fn pget<V: TryFromVal<Env, Val>>(e: &Env, k: &Key) -> Option<V> {
 fn pset<V: IntoVal<Env, Val>>(e: &Env, k: &Key, v: &V) {
     e.storage().persistent().set(k, v);
     e.storage().persistent().extend_ttl(k, TTL_MIN, TTL_MAX);
+}
+
+/// Take `authorized` from `from` and refund what exceeds `due`. The amount in
+/// the signed transfer is then a call argument, not a value that moves with
+/// the ledger clock, so the signature stays valid from simulation to execution.
+fn pull(e: &Env, from: &Address, authorized: i128, due: i128) {
+    if authorized <= 0 {
+        return;
+    }
+    let token = cash_token(e);
+    let me = e.current_contract_address();
+    token.transfer(from, &me, &authorized);
+    if authorized > due {
+        token.transfer(&me, from, &(authorized - due));
+    }
 }
 
 fn roles(e: &Env) -> Roles {

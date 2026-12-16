@@ -117,7 +117,7 @@ fn run(ops: StdVec<Op>) {
                 }
             }
             Op::Roll(i, d) => {
-                let _ = t.fac.try_roll(&pick(i), &(d as u64 * DAYS));
+                let _ = t.fac.try_roll(&pick(i), &(d as u64 * DAYS), &(1_000 * U));
             }
             Op::Warp(s) => t.warp(s as u64),
             Op::Nav(pct) => {

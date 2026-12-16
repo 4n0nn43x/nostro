@@ -5,9 +5,11 @@ use nostro_fund::{TreasuryFund, TreasuryFundClient};
 use nostro_oracle::{Asset as OAsset, NavOracle, NavOracleClient};
 use soroban_sdk::{
     symbol_short,
-    testutils::{Address as _, IssuerFlags, Ledger, MuxedAddress as _},
+    testutils::{
+        Address as _, IssuerFlags, Ledger, MockAuth, MockAuthInvoke, MuxedAddress as _,
+    },
     token::{StellarAssetClient, TokenClient},
-    Address, Env, MuxedAddress,
+    Address, Env, IntoVal, MuxedAddress,
 };
 
 /// One whole unit of a 7-decimal token.
@@ -218,7 +220,8 @@ fn draw_to_muxed_payout_and_repay_by_third_party() {
 
     let sender = Address::generate(&t.e); // e.g. the borrower's US settlement bank
     t.usdc.mint(&sender, &(200_000 * U));
-    assert_eq!(t.fac.repay(&sender, &id, &(500_000 * U)), debt);
+    assert_eq!(t.fac.repay(&sender, &id, &(200_000 * U)), debt);
+    assert_eq!(t.usdc_t.balance(&sender), 200_000 * U - debt);
     assert_eq!(t.fac.draw_info(&id), None);
     assert!(t.fac.borrower(&t.borrower).unwrap().draws.is_empty());
 
@@ -351,7 +354,7 @@ fn no_new_credit_on_weekends_or_holidays_but_repay_works() {
         Err(Ok(err(Error::MarketClosed)))
     );
     assert_eq!(
-        t.fac.try_roll(&id, &DAYS),
+        t.fac.try_roll(&id, &DAYS, &U),
         Err(Ok(err(Error::MarketClosed)))
     );
     t.usdc.mint(&t.borrower, &U);
@@ -480,15 +483,16 @@ fn roll_pays_interest_and_extends_maturity() {
     let id = t.draw(50_000 * U, 2 * DAYS);
     t.warp(DAYS);
     let before = t.usdc_t.balance(&t.borrower);
-    let m = t.fac.roll(&id, &(5 * DAYS));
+    let m = t.fac.roll(&id, &(5 * DAYS), &(1_000 * U));
     assert_eq!(m, t.now() + 5 * DAYS);
     let d = t.fac.draw_info(&id).unwrap();
     assert_eq!(d.interest, 0);
     assert_eq!(d.principal, 50_000 * U);
-    assert!(t.usdc_t.balance(&t.borrower) < before);
+    let paid = before - t.usdc_t.balance(&t.borrower);
+    assert!(paid > 0 && paid < 1_000 * U, "only the interest is kept");
     t.warp(6 * DAYS);
     t.nav(NAV0);
-    assert_eq!(t.fac.try_roll(&id, &DAYS), Err(Ok(err(Error::Overdue))));
+    assert_eq!(t.fac.try_roll(&id, &DAYS, &(1_000 * U)), Err(Ok(err(Error::Overdue))));
 }
 
 // ---------------- margin calls ----------------
@@ -635,6 +639,40 @@ fn auction_sells_only_what_the_debt_needs_and_returns_the_rest() {
     assert!(!t.fac.borrower(&t.borrower).unwrap().defaulted);
     assert_eq!(t.fac.pool().owed, 0);
     t.invariants();
+}
+
+/// Regression for a bug seen on testnet: the buyer signs at simulation time,
+/// the auction price drops before execution, and a transfer of the exact
+/// cost would no longer match the signed amount. The buyer signs `max_cost`.
+#[test]
+fn buyer_signature_survives_a_price_move() {
+    let t = T::new();
+    defaulted_by_overdue(&t);
+    let max_cost = 120_000 * U;
+    let amount = 50_000 * U;
+    t.warp(2 * HOUR); // the discount grew since the buyer signed
+    t.nav(NAV0);
+    let usdc = t.usdc_t.address.clone();
+    let sub = [MockAuthInvoke {
+        contract: &usdc,
+        fn_name: "transfer",
+        args: (t.liquidator.clone(), t.fac_id.clone(), max_cost).into_val(&t.e),
+        sub_invokes: &[],
+    }];
+    t.e.mock_auths(&[MockAuth {
+        address: &t.liquidator,
+        invoke: &MockAuthInvoke {
+            contract: &t.fac_id,
+            fn_name: "buy_collateral",
+            args: (t.liquidator.clone(), t.borrower.clone(), t.tmmf.clone(), amount, max_cost)
+                .into_val(&t.e),
+            sub_invokes: &sub,
+        },
+    }]);
+    let before = t.usdc_t.balance(&t.liquidator);
+    let q = t.fac.buy_collateral(&t.liquidator, &t.borrower, &t.tmmf, &amount, &max_cost);
+    assert_eq!(before - t.usdc_t.balance(&t.liquidator), q.cost);
+    assert!(q.cost < max_cost);
 }
 
 #[test]
