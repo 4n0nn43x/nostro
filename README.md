@@ -52,7 +52,7 @@ sequenceDiagram
 
 ## Try it
 
-**In the browser.** `npm run app` (Node 22.12+), open http://localhost:5173, then press **Start** in "Run the whole lifecycle from this page". The page creates its own testnet accounts, so no wallet or faucet is needed. The top of the page shows the long-lived facility: pool, NAV next to RedStone's live USDY price on mainnet, borrowers, open draws with their W repayment address, and the event feed.
+**In the browser.** `npm run app` (Node 22.12+), open http://localhost:5173, then press **Run it on testnet**. The page creates its own testnet accounts, so no wallet or faucet is needed, and it shows the latest step, the time left and a receipt for every transaction. Before you press it, the same seven steps show a recorded run with its receipts. The sliders at the top price an advance on the facility's terms. Further down, the page reads the long-lived facility from chain: how far the fund's NAV can fall before a margin call, the lender pool, the NAV next to RedStone's live USDY price on mainnet, open draws with their W repayment address, and the latest movements.
 
 **In a terminal.**
 
@@ -110,7 +110,7 @@ On testnet, the fund share tMMF is issued by Nostro's fund contract and priced a
 | [`contracts/oracle`](contracts/oracle) | SEP-40 NAV oracle with publisher allow-list and bounded history |
 | [`sdk`](sdk) | TypeScript toolkit and lifecycle scenario, shared by the CLI and the browser |
 | [`scripts`](scripts) | `demo`, `deploy`, `keeper`, `measure` |
-| [`app`](app) | React dashboard and in-browser runner |
+| [`app`](app) | Web app: priced example, in-browser run with receipts, live facility |
 | [`docs/architecture.md`](docs/architecture.md) | Accounting, risk parameters, default path, roles |
 | [`AGENTS.md`](AGENTS.md) | Setup and commands for coding agents and judges |
 

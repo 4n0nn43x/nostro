@@ -1,0 +1,229 @@
+import { useCallback, useEffect, useState } from "react";
+import { C, NET, fmt, snapshot, type BorrowerRow, type Snapshot } from "./data.ts";
+import { Copy, Link, Receipt, ago, nav, pct, short, until } from "./ui.tsx";
+
+export function useSnapshot() {
+  const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [error, setError] = useState("");
+  const load = useCallback(() => {
+    snapshot().then(
+      (x) => {
+        setSnap(x);
+        setError("");
+      },
+      (e) => setError(String(e?.message ?? e)),
+    );
+  }, []);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 20_000);
+    return () => clearInterval(t);
+  }, [load]);
+  return { snap, error, load };
+}
+
+const EVENT_LABEL: Record<string, string> = {
+  deposited: "Lender deposit",
+  withdrawn: "Lender withdrawal",
+  withdraw_queued: "Withdrawal queued",
+  withdraw_filled: "Withdrawal filled",
+  shares_transferred: "Lender shares transferred",
+  borrower_set: "Borrower approved",
+  collateral_moved: "Fund shares moved",
+  drawn: "Draw",
+  repaid: "Repayment",
+  rolled: "Draw rolled",
+  margin_called: "Margin call",
+  cured: "Margin call cured",
+  liquidated: "Shares seized",
+  collateral_sold: "Auction fill",
+  redemption_requested: "Redemption requested",
+  recovered: "Recovery",
+  lot_closed: "Default closed",
+  paused_set: "Pause switch",
+};
+
+function eventDetail(name: string, d: any): string {
+  const m = (v: unknown) => fmt(BigInt(v as bigint));
+  switch (name) {
+    case "deposited":
+    case "withdrawn":
+      return `${m(d.amount)} USDC`;
+    case "drawn":
+      return `${m(d.amount)} USDC to ${short(String(d.to))}${d.to_muxed_id != null ? `, sub-account ${d.to_muxed_id}` : ""}`;
+    case "repaid":
+      return `${m(BigInt(d.interest) + BigInt(d.principal))} USDC on draw ${d.draw_id}${d.inbound ? " through its W address" : ""}${d.closed ? ", closed" : ""}`;
+    case "collateral_moved":
+      return `${m(d.amount)} tMMF`;
+    case "collateral_sold":
+      return `${m(d.amount)} tMMF for ${m(d.cost)} USDC`;
+    case "liquidated":
+      return `${m(d.claim)} USDC owed to lenders`;
+    case "margin_called":
+      return d.overdue ? "a draw is overdue" : `debt ${m(d.debt)} above ${m(d.liq_value)} USDC`;
+    default:
+      return "";
+  }
+}
+
+/** What the position means: how far the fund can fall before a margin call. */
+function Position({ b, s }: { b: BorrowerRow; s: Snapshot }) {
+  const value = Number(b.value);
+  const used = value ? Number(b.debt) / value : 0;
+  const trigger = used / (s.liqBps / 10_000); // share of today's NAV at which debt meets the threshold
+  const headline = b.defaulted
+    ? "In default: its shares are being sold or redeemed"
+    : b.callDeadline
+      ? `Margin call open, shares can be seized ${until(b.callDeadline)}`
+      : b.overdue
+        ? "A draw is overdue, anyone can open a margin call"
+        : b.debt === 0n
+          ? "Nothing drawn"
+          : `The fund's NAV can fall ${Math.floor((1 - trigger) * 100)}% before this loan gets a margin call`;
+  const bad = b.defaulted || b.callDeadline > 0 || b.overdue;
+  return (
+    <article className="position">
+      <h3 className={bad ? "bad" : undefined}>{headline}</h3>
+      <div className="meter" role="img" aria-label={`Debt is ${(used * 100).toFixed(1)}% of collateral value, margin call at ${pct(s.liqBps, 0)}`}>
+        <div className="bar advance" style={{ width: `${Math.min(100, used * 100)}%` }} />
+        <i style={{ left: pct(s.ltvBps) }} />
+        <i className="limit" style={{ left: pct(s.liqBps) }} />
+      </div>
+      <dl className="meter-key">
+        <div>
+          <dt>Owed</dt>
+          <dd>{fmt(b.debt)} USDC</dd>
+        </div>
+        <div>
+          <dt>Pledged fund shares</dt>
+          <dd>{fmt(b.value)} USDC</dd>
+        </div>
+        <div>
+          <dt>Borrowing stops at</dt>
+          <dd>{pct(s.ltvBps, 0)}</dd>
+        </div>
+        <div>
+          <dt>Margin call at</dt>
+          <dd>
+            {pct(s.liqBps, 0)}
+            {s.nav && b.debt > 0n && ` or NAV ${((Number(s.nav.price) / 1e8) * trigger).toFixed(4)}`}
+          </dd>
+        </div>
+      </dl>
+      <p className="muted">
+        Borrower <Link href={`${NET.explorer}/account/${b.address}`} mono>{short(b.address)}</Link>, approved for {fmt(b.limit)} USDC at {pct(b.rate)} a year
+      </p>
+    </article>
+  );
+}
+
+export function Facility({ snap: s, error, load }: ReturnType<typeof useSnapshot>) {
+  const draws = s?.borrowers.flatMap((b) => b.draws) ?? [];
+  return (
+    <section id="facility">
+      <header className="section-head">
+        <h2>The testnet facility right now</h2>
+        <p className="muted">
+          {s ? `Read from chain ${ago(s.at / 1000)}` : "Reading the chain"}, contract <Link href={`${NET.explorer}/contract/${C.facility}`} mono>{short(C.facility)}</Link>
+        </p>
+      </header>
+      {error && (
+        <p className="bad" role="alert">
+          Testnet did not answer: {error}. <button className="text" onClick={load}>Try again</button>
+        </p>
+      )}
+      {!s && !error && <div className="loading" aria-hidden="true" />}
+      {s && (
+        <>
+          <div className="facility">
+            <div>
+              {s.borrowers.map((b) => (
+                <Position key={b.address} b={b} s={s} />
+              ))}
+            </div>
+            <dl className="ledger">
+              <div>
+                <dt>Lent out</dt>
+                <dd>{fmt(s.pool.principal)} USDC</dd>
+              </div>
+              <div>
+                <dt>Lenders can withdraw now</dt>
+                <dd>{fmt(s.free)} USDC</dd>
+              </div>
+              <div>
+                <dt>Lender share price</dt>
+                <dd>{fmt(s.sharePrice, 7)} USDC</dd>
+              </div>
+              <div>
+                <dt>First-loss reserve, {pct(Number(s.params.reserve_bps), 0)} of interest</dt>
+                <dd>{fmt(s.pool.reserve)} USDC</dd>
+              </div>
+              <div>
+                <dt>New credit</dt>
+                <dd>{s.marketOpen ? "Open, the fund is trading" : "Closed until the fund trades again"}</dd>
+              </div>
+              <div>
+                <dt>Fund NAV, {s.nav ? `set ${ago(s.nav.timestamp)}` : "not set"}</dt>
+                <dd>{s.nav ? nav(s.nav.price) : "None"}</dd>
+              </div>
+              <div>
+                <dt>USDY NAV from RedStone on mainnet</dt>
+                <dd>{s.mainnetNav ? nav(s.mainnetNav.price) : "No answer"}</dd>
+              </div>
+            </dl>
+          </div>
+
+          {draws.length > 0 && (
+            <div className="block">
+              <h3>Open draws</h3>
+              <div className="scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Draw</th>
+                      <th className="num">Advanced</th>
+                      <th className="num">Owed now</th>
+                      <th className="num">Rate</th>
+                      <th>Due</th>
+                      <th>Repay by sending USDC to</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {draws.map((d) => (
+                      <tr key={String(d.id)}>
+                        <td>{String(d.id)}</td>
+                        <td className="num">{fmt(d.principal)}</td>
+                        <td className="num">{fmt(d.debt, 4)}</td>
+                        <td className="num">{pct(d.rate)}</td>
+                        <td>{until(d.maturity)}</td>
+                        <td>
+                          <Copy text={d.w} label={`repayment address of draw ${d.id}`} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          <div className="block">
+            <h3>Latest movements</h3>
+            <ul className="steps">
+              {s.events.length === 0 && <li>No movement in the last week</li>}
+              {s.events.slice(0, 8).map((e, i) => (
+                <li key={i}>
+                  <span>{EVENT_LABEL[e.name] ?? e.name}</span>
+                  <span className="muted">{eventDetail(e.name, e.data)}</span>
+                  <span className="num">
+                    <span className="muted">{ago(Date.parse(e.at) / 1000)}</span> <Receipt url={`${NET.explorer}/tx/${e.txHash}`} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
