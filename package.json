@@ -10,6 +10,7 @@
     "deploy": "tsx scripts/deploy.ts",
     "keeper": "tsx scripts/keeper.ts",
     "typecheck": "tsc --noEmit -p .",
+    "line": "tsx scripts/line.ts",
     "measure": "tsx scripts/measure.ts",
     "app": "npm --prefix app install && npm --prefix app run wasm && npm --prefix app run dev"
   },

@@ -1,13 +1,14 @@
-# systemd user service for the settlement agent (scripts/keeper.ts).
+# systemd user service for the credit desk and settlement agent (scripts/keeper.ts).
 #
 # Install:  git clone https://github.com/4n0nn43x/nostro ~/apps/nostro
 #           cd ~/apps/nostro && npm ci
-#           copy .env (NOSTRO_DESK_SECRET, NOSTRO_BORROWER_SECRET), chmod 600
+#           copy .env (NOSTRO_DESK_SECRET, NOSTRO_BORROWER_SECRET,
+#           NOSTRO_PRACTICE_DESK_SECRET), chmod 600
 #           systemctl --user enable --now ~/apps/nostro/deploy/nostro-keeper.service
 # Update:   cd ~/apps/nostro && git pull --ff-only && npm ci && systemctl --user restart nostro-keeper
 # Logs:     journalctl --user -u nostro-keeper -f
 [Unit]
-Description=Nostro settlement agent (Stellar testnet)
+Description=Nostro credit desk and settlement agent (Stellar testnet)
 
 [Service]
 WorkingDirectory=%h/apps/nostro

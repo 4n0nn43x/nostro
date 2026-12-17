@@ -8,6 +8,7 @@ import {
   BASE_FEE,
   Contract,
   Keypair,
+  Memo,
   MuxedAccount,
   Networks,
   Operation,
@@ -89,7 +90,34 @@ export function section(title: string) {
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const nowSec = () => BigInt(Math.floor(Date.now() / 1000));
 
-export async function fund(kp: Keypair) {
+/** Whoever signs: a key held here, or a browser wallet with Freighter's `signTransaction`. */
+export type Wallet = { publicKey(): string; signTransaction: contract.SignTransaction };
+export type Signer = Keypair | Wallet;
+type AnyTx = Parameters<typeof server.sendTransaction>[0];
+
+async function sign(tx: AnyTx, by: Signer): Promise<AnyTx> {
+  if (!("signTransaction" in by)) {
+    tx.sign(by);
+    return tx;
+  }
+  const r = await by.signTransaction(tx.toXDR(), { networkPassphrase: NET.passphrase, address: by.publicKey() });
+  if (r.error || !r.signedTxXdr) throw new Error(r.error?.message ?? "the wallet did not sign");
+  return TransactionBuilder.fromXDR(r.signedTxXdr, NET.passphrase);
+}
+
+/** Public RPC nodes drop a request or lag behind now and then. Only for work that sends nothing. */
+export async function retry<T>(fn: () => Promise<T>, tries = 4): Promise<T> {
+  for (let i = 1; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (i >= tries) throw e;
+      await sleep(500 * i);
+    }
+  }
+}
+
+export async function fund(kp: Signer) {
   for (let i = 0; i < 5; i++) {
     const r = await fetch(`${NET.friendbot}?addr=${kp.publicKey()}`);
     if (r.ok || (await r.text()).includes("createAccountAlreadyExist")) return;
@@ -98,7 +126,7 @@ export async function fund(kp: Keypair) {
   throw new Error(`friendbot failed for ${kp.publicKey()}`);
 }
 
-async function send(tx: Parameters<typeof server.sendTransaction>[0], label: string) {
+async function send(tx: AnyTx, label: string) {
   const t0 = Date.now();
   const r = await server.sendTransaction(tx);
   if (r.status === "ERROR") throw new Error(`${label}: ${r.errorResult?.toXDR("base64")}`);
@@ -107,28 +135,30 @@ async function send(tx: Parameters<typeof server.sendTransaction>[0], label: str
   return { hash: r.hash, res: f as rpc.Api.GetSuccessfulTransactionResponse, ms: Date.now() - t0 };
 }
 
-/** Submit classic operations signed by `kp`. */
-export async function classic(kp: Keypair, ops: xdr.Operation[], label: string, note?: string) {
-  const acc = await server.getAccount(kp.publicKey());
+/** Submit classic operations signed by `kp`, without logging a step. */
+export async function submit(kp: Signer, ops: xdr.Operation[], label: string, memo?: string) {
+  const acc = await retry(() => server.getAccount(kp.publicKey()));
   const b = new TransactionBuilder(acc, { fee: "100000", networkPassphrase: NET.passphrase }).setTimeout(120);
   ops.forEach((o) => b.addOperation(o));
-  const tx = b.build();
-  tx.sign(kp);
-  const out = await send(tx, label);
+  if (memo) b.addMemo(Memo.text(memo));
+  return send(await sign(b.build(), kp), label);
+}
+
+/** Submit classic operations signed by `kp` and log the step. */
+export async function classic(kp: Signer, ops: xdr.Operation[], label: string, note?: string) {
+  const out = await submit(kp, ops, label);
   log(label, out.hash, note, out.ms);
   return out;
 }
 
 /** Submit one host-function operation (wasm upload, SAC deploy, raw invoke). */
-export async function hostFn(kp: Keypair, op: xdr.Operation, label: string, quiet = false) {
-  const acc = await server.getAccount(kp.publicKey());
+export async function hostFn(kp: Signer, op: xdr.Operation, label: string, quiet = false) {
+  const acc = await retry(() => server.getAccount(kp.publicKey()));
   const tx = new TransactionBuilder(acc, { fee: BASE_FEE, networkPassphrase: NET.passphrase })
     .addOperation(op)
     .setTimeout(120)
     .build();
-  const prepared = await server.prepareTransaction(tx);
-  prepared.sign(kp);
-  const out = await send(prepared, label);
+  const out = await send(await sign(await server.prepareTransaction(tx), kp), label);
   if (!quiet) log(label, out.hash, undefined, out.ms);
   return out;
 }
@@ -171,12 +201,14 @@ export async function ensureWasm(kp: Keypair, name: WasmName): Promise<string> {
   return h.toString("hex");
 }
 
-function signer(kp: Keypair) {
-  return { publicKey: kp.publicKey(), ...contract.basicNodeSigner(kp, NET.passphrase) };
+function signer(by: Signer) {
+  return "signTransaction" in by
+    ? { publicKey: by.publicKey(), signTransaction: by.signTransaction }
+    : { publicKey: by.publicKey(), ...contract.basicNodeSigner(by, NET.passphrase) };
 }
 
 /** Client for a deployed contract, signing as `kp`. Uses the local wasm spec when named. */
-export async function client(id: string, kp: Keypair, name?: WasmName): Promise<Ctr> {
+export async function client(id: string, kp: Signer, name?: WasmName): Promise<Ctr> {
   const opts = { contractId: id, networkPassphrase: NET.passphrase, rpcUrl: NET.rpcUrl, ...signer(kp) };
   return name ? contract.Client.fromWasm(await wasmBytes(name), opts) : contract.Client.from(opts);
 }
@@ -219,26 +251,47 @@ export function facilityError(e: unknown): string {
   return m ? (FACILITY_ERRORS[Number(m[1])] ?? `#${m[1]}`) : String(e).slice(0, 200);
 }
 
-/** Send a contract call and log it. Returns the decoded result. */
-export async function call(c: Ctr, method: string, args: Record<string, unknown>, label: string, note?: string) {
-  const tx = await c[method](args);
-  if (rpc.Api.isSimulationError(tx.simulation)) throw new Error(`${label}: ${facilityError(tx.simulation.error)}`);
+/** A call the contract refused in simulation. `code` is the facility error name. */
+export class Refused extends Error {
+  constructor(
+    label: string,
+    readonly code: string,
+    readonly detail: string,
+  ) {
+    super(`${label}: ${code}`);
+  }
+}
+
+/** Build and simulate a call. */
+const simulate = (c: Ctr, method: string, args: Record<string, unknown>) => retry<any>(() => c[method](args));
+
+/** Send a contract call, without logging a step. */
+export async function invoke(c: Ctr, method: string, args: Record<string, unknown>, label: string) {
+  const tx = await simulate(c, method, args);
+  if (rpc.Api.isSimulationError(tx.simulation)) throw new Refused(label, facilityError(tx.simulation.error), String(tx.simulation.error));
   const t0 = Date.now();
   const sent = await tx.signAndSend();
   const r = sent.getTransactionResponse;
   if (!r || r.status !== "SUCCESS") throw new Error(`${label}: transaction ${r?.status ?? "not confirmed"}`);
-  log(label, sent.sendTransactionResponse?.hash, note, Date.now() - t0);
+  const out = { hash: sent.sendTransactionResponse!.hash as string, ms: Date.now() - t0 };
   try {
-    return sent.result;
+    return { ...out, result: sent.result };
   } catch {
     // the spec-driven parser trips on some struct returns: decode the raw value
-    return r.returnValue ? scValToNative(r.returnValue) : undefined;
+    return { ...out, result: r.returnValue ? scValToNative(r.returnValue) : undefined };
   }
+}
+
+/** Send a contract call and log it. Returns the decoded result. */
+export async function call(c: Ctr, method: string, args: Record<string, unknown>, label: string, note?: string) {
+  const out = await invoke(c, method, args, label);
+  log(label, out.hash, note, out.ms);
+  return out.result;
 }
 
 /** Read-only call (simulation only). */
 export async function view(c: Ctr, method: string, args: Record<string, unknown> = {}) {
-  const tx = await c[method](args);
+  const tx = await simulate(c, method, args);
   try {
     return tx.result;
   } catch {
@@ -248,7 +301,7 @@ export async function view(c: Ctr, method: string, args: Record<string, unknown>
 
 /** Simulate a call that must be refused; returns the facility error name. */
 export async function refused(c: Ctr, method: string, args: Record<string, unknown>): Promise<string> {
-  const tx = await c[method](args);
+  const tx = await simulate(c, method, args);
   if (rpc.Api.isSimulationError(tx.simulation)) return facilityError(tx.simulation.error);
   throw new Error(`${method} was expected to fail`);
 }
@@ -257,14 +310,14 @@ export async function refused(c: Ctr, method: string, args: Record<string, unkno
  * SAC transfer built by hand: the SAC spec bundled with the JS SDK still types
  * `to` as Address, while the protocol accepts muxed M/W destinations (CAP-84).
  */
-export async function sacTransfer(kp: Keypair, sac: string, to: string, amount: bigint, label: string, note?: string) {
+export async function sacTransfer(kp: Signer, sac: string, to: string, amount: bigint, label: string, note?: string, quiet = false) {
   const op = Operation.invokeContractFunction({
     contract: sac,
     function: "transfer",
     args: [new Address(kp.publicKey()).toScVal(), Address.fromString(to).toScVal(), nativeToScVal(amount, { type: "i128" })],
   });
   const out = await hostFn(kp, op, label, true);
-  log(label, out.hash, note, out.ms);
+  if (!quiet) log(label, out.hash, note, out.ms);
   return out;
 }
 
