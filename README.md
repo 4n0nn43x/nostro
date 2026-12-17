@@ -52,7 +52,7 @@ sequenceDiagram
 
 ## Try it
 
-**In the browser.** `npm run app` (Node 22.12+), open http://localhost:5173, then press **Run it on testnet**. The page creates its own testnet accounts, so no wallet or faucet is needed, and it shows the latest step, the time left and a receipt for every transaction. Before you press it, the same seven steps show a recorded run with its receipts. The sliders at the top price an advance on the facility's terms. Further down, the page reads the long-lived facility from chain: how far the fund's NAV can fall before a margin call, the lender pool, the NAV next to RedStone's live USDY price on mainnet, open draws with their W repayment address, and the latest movements.
+**In the browser.** Open https://4n0nn43x.github.io/nostro/ (or `npm run app` with Node 22.12+ and http://localhost:5173), then press **Run it on testnet**. The page creates its own testnet accounts, so no wallet or faucet is needed, and it shows the latest step, the time left and a receipt for every transaction. Before you press it, the same seven steps show a recorded run with its receipts. The sliders at the top price an advance on the facility's terms. Further down, the page reads the long-lived facility from chain: how far the fund's NAV can fall before a margin call, the lender pool, the NAV next to RedStone's live USDY price on mainnet, open draws with their W repayment address, and the latest movements.
 
 **In a terminal.**
 
