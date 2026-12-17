@@ -5,7 +5,7 @@
 - Soroban contracts in Rust: [`contracts/facility`](contracts/facility/src/lib.rs) (the credit line), [`contracts/fund`](contracts/fund/src/lib.rs) (a fund transfer agent), [`contracts/oracle`](contracts/oracle/src/lib.rs) (SEP-40 NAV feed)
 - 39 contract tests, including a property test that replays 64 random sequences of up to 60 operations against the whole stack and checks the accounting after every step
 - A live facility on testnet with production parameters: [`deployments/testnet.json`](deployments/testnet.json), [facility on stellar.expert](https://stellar.expert/explorer/testnet/contract/CCACONNTQFWPEA7TMA5JY4MFOAKM3WI74NAWG3SB6BPAYANLQJHOQZQ6)
-- A web app that shows that facility live and can run the whole lifecycle from the browser, with no wallet
+- A [web app](https://4n0nn43x.github.io/nostro/) where you open your own credit line in about 40 seconds and use it: pledge, draw, get refused, repay, default, lend. No wallet needed, Freighter welcome
 
 ## The problem
 
@@ -52,7 +52,18 @@ sequenceDiagram
 
 ## Try it
 
-**In the browser.** Open https://4n0nn43x.github.io/nostro/ (or `npm run app` with Node 22.12+ and http://localhost:5173), then press **Run it on testnet**. The page creates its own testnet accounts, so no wallet or faucet is needed, and it shows the latest step, the time left and a receipt for every transaction. Before you press it, the same seven steps show a recorded run with its receipts. The sliders at the top price an advance on the facility's terms. Further down, the page reads the long-lived facility from chain: how far the fund's NAV can fall before a margin call, the lender pool, the NAV next to RedStone's live USDY price on mainnet, open draws with their W repayment address, and the latest movements.
+**In the browser, as the borrower.** Open https://4n0nn43x.github.io/nostro/ (or `npm run app` with Node 22.12+ and http://localhost:5173) and press **Open a test credit line**. You are now the remittance company, and every button is a transaction you sign:
+
+1. The page creates a testnet account for you, or connects your Freighter wallet. You apply on-chain, with a 1 XLM payment to the credit desk and the memo `credit line`. The desk reads it from the ledger, the fund registers you as a holder, and the facility sets your limit.
+2. **Pledge** fund shares and your credit limit appears.
+3. **Draw** USDC to the payout partner's M address, or to any address of yours. Ask for 10,000 and the contract refuses.
+4. **Repay** by sending USDC to the advance's own W address, from the page or from any wallet. The desk reads the loan number from the transfer and closes the advance.
+5. Or choose a 1-minute advance and let it run out: margin call, seizure, auction, redemption at NAV, and the shares the debt did not need come back to you. About 4 minutes.
+6. **Lend** USDC to the pool and withdraw it.
+
+These lines live on the [practice facility](https://stellar.expert/explorer/testnet/contract/CDZBWEE4LWQLHTIIKKNELJO7QJG4MW3CPKTCIHPOA7D3BOCPPZCCDDVH): the same contracts as the live one, open every day, with advances of 1 to 10 minutes and a 1-minute margin call ([`deployments/practice.json`](deployments/practice.json)).
+
+**In the browser, as a spectator.** **Run it on testnet**, further down, plays a whole loan with seven fresh accounts and a receipt for every transaction. The page also reads the long-lived facility from chain: how far the fund's NAV can fall before a margin call, the lender pool, the NAV next to RedStone's live USDY price on mainnet, open draws with their W repayment address, and the latest movements.
 
 **In a terminal.**
 
@@ -70,6 +81,7 @@ The script needs only Node and internet access. It funds 7 fresh accounts with f
 | Contract tests | `cargo test --workspace` | 39 passed (facility 29 with the property test, fund 5, oracle 5) |
 | Build the wasm | `make wasm` (Stellar CLI 30) | facility 53 KB, fund 11 KB, oracle 7 KB |
 | End to end on testnet | `npm run demo` | "Done in about 360 s, 36 transactions" |
+| A visitor's credit line, against the hosted desk | `npm run line` | "all checks passed" in about 5 minutes: 3 refusals, a W-address repayment, a default recovered |
 | Fees and timings of a run | `npm run measure` | table in [`docs/measurements.md`](docs/measurements.md) |
 
 Testnet runs to read without running anything: [`proofs/testnet-run.json`](proofs/testnet-run.json) (lifecycle) and [`deployments/testnet.json`](deployments/testnet.json) (live facility, with its deployment transactions).
@@ -82,9 +94,10 @@ Testnet runs to read without running anything: [`proofs/testnet-run.json`](proof
 | Stellar Asset Contract admin handed to a contract | [`contracts/fund/src/lib.rs:150`](contracts/fund/src/lib.rs#L150), [`:160`](contracts/fund/src/lib.rs#L160), [`:170`](contracts/fund/src/lib.rs#L170), [`:216`](contracts/fund/src/lib.rs#L216) | The fund's transfer agent onboards, freezes, claws back and mints through `set_authorized`, `clawback`, `mint` |
 | Issuer approval as the liquidation whitelist | [`contracts/facility/src/lib.rs:762`](contracts/facility/src/lib.rs#L762) | The auction sends shares with a plain SAC transfer; the asset refuses any buyer the fund did not approve |
 | `MuxedAddress` payouts (CAP-84) | [`contracts/facility/src/lib.rs:477`](contracts/facility/src/lib.rs#L477), [`:534`](contracts/facility/src/lib.rs#L534) | Draws land in the payout partner's sub-account |
-| Muxed contract W addresses and `to_muxed_id` events | [`sdk/nostro.ts:279`](sdk/nostro.ts#L279), [`sdk/nostro.ts:323`](sdk/nostro.ts#L323), [`contracts/facility/src/lib.rs:563`](contracts/facility/src/lib.rs#L563) | Each draw has its own repayment address that any bank or wallet can pay |
+| Muxed contract W addresses and `to_muxed_id` events | [`sdk/nostro.ts:332`](sdk/nostro.ts#L332), [`sdk/nostro.ts:383`](sdk/nostro.ts#L383), [`sdk/line.ts:189`](sdk/line.ts#L189), [`contracts/facility/src/lib.rs:563`](contracts/facility/src/lib.rs#L563) | Each draw has its own repayment address that any bank or wallet can pay |
+| Unified asset events (CAP-67): a classic payment emits a `transfer` event that carries its memo | [`sdk/line.ts:90`](sdk/line.ts#L90), [`sdk/line.ts:218`](sdk/line.ts#L218), [`scripts/keeper.ts:152`](scripts/keeper.ts#L152) | A company applies for credit by paying the desk with a memo; the desk answers from the ledger, with no server in between |
 | SEP-40 oracle interface, RedStone layout | [`contracts/oracle/src/lib.rs:108`](contracts/oracle/src/lib.rs#L108), [`contracts/facility/src/lib.rs:33`](contracts/facility/src/lib.rs#L33) | The facility reads RedStone on mainnet without a code change |
-| RedStone on mainnet (USDY NAV) | [`sdk/nostro.ts:289`](sdk/nostro.ts#L289) | The testnet NAV mirrors the live USDY price |
+| RedStone on mainnet (USDY NAV) | [`sdk/nostro.ts:342`](sdk/nostro.ts#L342) | The testnet NAV mirrors the live USDY price |
 | `authorize_as_current_contract` | [`contracts/facility/src/lib.rs:808`](contracts/facility/src/lib.rs#L808) | The facility pre-authorizes the fund burning its seized shares during redemption |
 | Constructors, `#[contractevent]`, TTL extension | [`contracts/facility/src/lib.rs:76`](contracts/facility/src/lib.rs#L76), [`types.rs`](contracts/facility/src/types.rs), [`lib.rs:1066`](contracts/facility/src/lib.rs#L1066) | One-transaction deployment, indexable events, state that does not expire |
 | Upgrades through `update_current_contract` | [`contracts/facility/src/lib.rs:229`](contracts/facility/src/lib.rs#L229) | Admin-controlled code upgrades |
@@ -108,9 +121,9 @@ On testnet, the fund share tMMF is issued by Nostro's fund contract and priced a
 | [`contracts/facility`](contracts/facility) | Credit facility, tests and property test |
 | [`contracts/fund`](contracts/fund) | Fund transfer agent: holder registry, NAV, subscribe, redeem with settlement delay |
 | [`contracts/oracle`](contracts/oracle) | SEP-40 NAV oracle with publisher allow-list and bounded history |
-| [`sdk`](sdk) | TypeScript toolkit and lifecycle scenario, shared by the CLI and the browser |
-| [`scripts`](scripts) | `demo`, `deploy`, `keeper`, `measure` |
-| [`app`](app) | Web app: priced example, in-browser run with receipts, live facility |
+| [`sdk`](sdk) | TypeScript toolkit, lifecycle scenario and visitor credit line, shared by the CLI and the browser |
+| [`scripts`](scripts) | `demo`, `line`, `deploy`, `keeper`, `measure` |
+| [`app`](app) | Web app: your own credit line, priced example, in-browser run with receipts, live facility |
 | [`docs/architecture.md`](docs/architecture.md) | Accounting, risk parameters, default path, roles |
 | [`AGENTS.md`](AGENTS.md) | Setup and commands for coding agents and judges |
 

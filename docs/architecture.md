@@ -115,29 +115,36 @@ Each draw has its own muxed contract address, `W(facility, draw_id)` ([`sdk/nost
 
 ## Parameters
 
-| Parameter | Shared testnet deployment | Demo run | Meaning |
-|---|---|---|---|
-| `max_price_age` | 36 h | 24 h | NAV age allowed for new credit and cures |
-| `liq_price_age` | 4 days | 4 days | NAV age allowed for margin calls and liquidation (covers a long weekend) |
-| `max_tenor` | 7 days | 7 days | Longest draw |
-| `grace_period` | 24 h | 30 s | Time to cure a margin call |
-| `reserve_bps` | 10% | 10% | Share of interest that funds the first-loss reserve |
-| `auction_start_bps` → `auction_max_bps` | 1% → 5% | 1% → 5% | Auction discount to NAV |
-| `auction_duration` | 6 h | 60 s | Auction window before redemption opens |
-| collateral `ltv_bps` / `liq_bps` | 90% / 95% | 90% / 95% | Borrowing limit and margin-call threshold per asset |
-| calendar | closed Saturday and Sunday, UTC−5, 13 US bond market holidays through 2027 | open every day | When new credit is allowed |
+| Parameter | Shared testnet deployment | Practice facility | Demo run | Meaning |
+|---|---|---|---|---|
+| `max_price_age` | 36 h | 36 h | 24 h | NAV age allowed for new credit and cures |
+| `liq_price_age` | 4 days | 4 days | 4 days | NAV age allowed for margin calls and liquidation (covers a long weekend) |
+| `max_tenor` | 7 days | 10 min | 7 days | Longest draw |
+| `grace_period` | 24 h | 60 s | 30 s | Time to cure a margin call |
+| `reserve_bps` | 10% | 10% | 10% | Share of interest that funds the first-loss reserve |
+| `auction_start_bps` → `auction_max_bps` | 1% → 5% | 1% → 5% | 1% → 5% | Auction discount to NAV |
+| `auction_duration` | 6 h | 60 s | 60 s | Auction window before redemption opens |
+| collateral `ltv_bps` / `liq_bps` | 90% / 95% | 90% / 95% | 90% / 95% | Borrowing limit and margin-call threshold per asset |
+| calendar | closed Saturday and Sunday, UTC−5, 13 US bond market holidays through 2027 | open every day | open every day | When new credit is allowed |
 
-The demo shortens the waits so the whole lifecycle fits in about six minutes.
+The practice facility ([`deployments/practice.json`](../deployments/practice.json)) serves the credit lines that visitors of the web app open. Advances last ten minutes at most and a default resolves in about four, so the pool's cash always comes back on its own. The demo shortens the waits so the whole lifecycle fits in about six minutes.
+
+## Applying for a line
+
+An application is an ordinary Stellar payment: 1 XLM to the desk, memo `credit line`. Since CAP-67 a classic payment emits the same `transfer` event as a contract call, with the memo in `to_muxed_id`, so the desk finds applications with one `getEvents` filter (`applications` in [`sdk/line.ts`](../sdk/line.ts)) and needs no web server. The payment covers the two transactions that answer it: `approve_holder` on the fund, then `set_borrower` on the facility. After a default the line is inactive; the same payment reopens it.
+
+In the web app the account is a key generated in the browser or the visitor's Freighter wallet. Both sign through the same `Signer` type in [`sdk/nostro.ts`](../sdk/nostro.ts).
 
 ## Settlement agent
 
-[`scripts/keeper.ts`](../scripts/keeper.ts) runs one pass per minute (or once with `--once`):
+[`scripts/keeper.ts`](../scripts/keeper.ts) runs one pass per minute on the live facility and one every three seconds on the practice facility (or once with `--once`). Each facility has its own desk account, so the two loops never compete for a sequence number:
 
 1. Mirror the USDY NAV from RedStone on mainnet to the testnet oracle when it changes, or every hour.
-2. Scan USDC transfer events to the facility's W addresses and apply each new one.
-3. For each borrower: open margin calls, cure, liquidate; for each lot: redeem after the auction, claim matured tickets, resolve.
-4. Pay the withdrawal queue.
-5. Roll the demo borrower's draws four days before maturity, with the borrower's own signature, so the shared facility always shows an open loan.
+2. Approve the accounts that applied (practice facility).
+3. Scan USDC transfer events to the facility's W addresses and apply each new one.
+4. For each borrower with an open draw or a lot: open margin calls, cure, liquidate; for each lot: redeem after the auction, claim matured tickets, resolve.
+5. Pay the withdrawal queue.
+6. Roll the demo borrower's draws four days before maturity, with the borrower's own signature, so the live facility always shows an open loan.
 
 [`deploy/nostro-keeper.service`](../deploy/nostro-keeper.service) runs it as a systemd user service.
 

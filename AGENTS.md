@@ -31,9 +31,10 @@ cargo install --locked stellar-cli   # or a release binary
 | `make lint` | `cargo fmt --check`, `cargo clippy -D warnings`, TypeScript typecheck |
 | `make wasm` | Build the three contracts and refresh `artifacts/` |
 | `npm run demo` | Full lifecycle on testnet, proof in `proofs/` |
+| `npm run line` | A visitor's credit line on the practice facility, checked end to end against the hosted desk (`-- --no-default` skips the default) |
 | `npm run app` | Web app on http://localhost:5173 |
-| `npm run deploy` | New long-lived facility on testnet, writes `deployments/testnet.json` and the keys to `.env` |
-| `npm run keeper` | Settlement agent for that facility (`-- --once` for one pass) |
+| `npm run deploy` | New long-lived facility on testnet, writes `deployments/testnet.json` and the keys to `.env` (`-- practice` for the fast one visitors use, `deployments/practice.json`) |
+| `npm run keeper` | Credit desk and settlement agent for both facilities (`-- practice` for one, `-- --once` for one pass). Run one keeper per desk key |
 | `npm run measure` | Fees and confirmation times of a proof file into `docs/measurements.md` |
 
 ## Layout
@@ -42,6 +43,7 @@ cargo install --locked stellar-cli   # or a release binary
 - `contracts/fund`: fund transfer agent and SAC admin of the share token
 - `contracts/oracle`: SEP-40 NAV feed
 - `sdk/nostro.ts`: network constants, transaction helpers, contract clients, event scans; runs in Node and in the browser
+- `sdk/line.ts`: a visitor's credit line (`Line`) and the desk's reading of applications, used by the web app, the keeper and `npm run line`
 - `sdk/scenario.ts`: the lifecycle, shared by `npm run demo` and the web app
 - `scripts/`: CLI entry points
 - `app/`: React + Vite web app
