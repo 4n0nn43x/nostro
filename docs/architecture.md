@@ -137,6 +137,9 @@ The demo shortens the waits so the whole lifecycle fits in about six minutes.
 2. Scan USDC transfer events to the facility's W addresses and apply each new one.
 3. For each borrower: open margin calls, cure, liquidate; for each lot: redeem after the auction, claim matured tickets, resolve.
 4. Pay the withdrawal queue.
+5. Roll the demo borrower's draws four days before maturity, with the borrower's own signature, so the shared facility always shows an open loan.
+
+[`deploy/nostro-keeper.service`](../deploy/nostro-keeper.service) runs it as a systemd user service.
 
 Every step goes through the same contract checks a stranger would face; the agent's only privilege is `apply_inbound`, bounded by unallocated cash.
 

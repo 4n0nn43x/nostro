@@ -2,7 +2,9 @@
 //  1. mirrors the live USDY NAV from RedStone (mainnet) into the testnet oracle,
 //  2. attributes USDC sent to draw W addresses (to_muxed_id) with apply_inbound,
 //  3. opens margin calls, cures, liquidates, redeems and resolves lots,
-//  4. fills the lenders' withdrawal queue.
+//  4. fills the lenders' withdrawal queue,
+//  5. rolls the demo borrower's draws before they mature, when its key
+//     (NOSTRO_BORROWER_SECRET) is in .env.
 // Every step is permissionless on-chain except NAV publishing and inbound
 // attribution, which need the desk key (NOSTRO_DESK_SECRET in .env).
 //
@@ -43,6 +45,8 @@ const state: { applied: string[]; cursor: number } = existsSync(STATE) ? JSON.pa
 const C = dep.contracts;
 
 const NAV_REFRESH = 3_600n; // republish at least hourly, or as soon as RedStone moves
+const ROLL_BEFORE = 4n * 86_400n; // longer than the longest market closure (holiday plus weekend)
+const borrower = process.env.NOSTRO_BORROWER_SECRET ? Keypair.fromSecret(process.env.NOSTRO_BORROWER_SECRET) : null;
 
 async function attempt(what: string, fn: () => Promise<unknown>) {
   try {
@@ -126,11 +130,30 @@ async function pass() {
   if (BigInt(pool.q_head) < BigInt(pool.q_tail) && BigInt(pool.cash) > BigInt(pool.reserve)) {
     await attempt("queue", () => call(fac, "process_queue", { max: 10 }, "withdrawal queue processed"));
   }
+
+  // 5. demo borrower: pay the interest and extend, while the market is open
+  if (borrower && (await view(fac, "market_open"))) {
+    const as = await client(C.facility, borrower, "facility");
+    const b = await view(fac, "borrower", { borrower: borrower.publicKey() });
+    for (const id of (b?.draws ?? []) as bigint[]) {
+      const d = await view(fac, "draw_info", { draw_id: id });
+      const left = BigInt(d.maturity) - nowSec();
+      if (left <= 0n || left > ROLL_BEFORE) continue;
+      const interest = BigInt(await view(fac, "draw_debt", { draw_id: id })) - BigInt(d.principal);
+      // a 1% margin for interest accrued before execution, refunded in the same call
+      await attempt("roll", () => call(as, "roll", { draw_id: id, tenor: BigInt(prm.max_tenor), max_interest: interest + interest / 100n + 1_000n }, `draw ${id} rolled`));
+    }
+  }
 }
 
 const once = process.argv.includes("--once");
 console.log(`keeper for ${NET.explorer}/contract/${C.facility}${once ? " (single pass)" : ""}`);
 do {
+  const watchdog = setTimeout(() => {
+    console.error(`${new Date().toISOString()}  pass stuck for 5 minutes, exiting for a restart`);
+    process.exit(1);
+  }, 300_000);
   await attempt("pass", pass);
+  clearTimeout(watchdog);
   if (!once) await sleep(60_000);
 } while (!once);

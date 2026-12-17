@@ -1,0 +1,21 @@
+# systemd user service for the settlement agent (scripts/keeper.ts).
+#
+# Install:  git clone https://github.com/4n0nn43x/nostro ~/apps/nostro
+#           cd ~/apps/nostro && npm ci
+#           copy .env (NOSTRO_DESK_SECRET, NOSTRO_BORROWER_SECRET), chmod 600
+#           systemctl --user enable --now ~/apps/nostro/deploy/nostro-keeper.service
+# Update:   cd ~/apps/nostro && git pull --ff-only && npm ci && systemctl --user restart nostro-keeper
+# Logs:     journalctl --user -u nostro-keeper -f
+[Unit]
+Description=Nostro settlement agent (Stellar testnet)
+
+[Service]
+WorkingDirectory=%h/apps/nostro
+ExecStart=%h/.nvm/versions/node/v24.19.0/bin/node --import tsx scripts/keeper.ts
+Restart=always
+RestartSec=30
+MemoryMax=400M
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
