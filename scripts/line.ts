@@ -45,6 +45,8 @@ s = await line.state();
 assert.equal(s.shares, 0n);
 say(`pledged ${fmt(s.pledged)} tMMF, can borrow ${fmt(s.borrowLimit)} USDC`);
 await refusal("OverLimit", line.draw(10_000n * U, 120, payee));
+await refusal("TrustlineMissing", line.draw(100n * U, 120, dep.accounts.desk));
+await refusal("InsufficientBalance", line.lend(90_000n * U));
 await line.draw(1_000n * U, 600, payee);
 s = await line.state();
 assert.equal(s.draws.length, 1);

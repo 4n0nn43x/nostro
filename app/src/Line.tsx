@@ -155,7 +155,9 @@ function Workspace({ api, s, t }: { api: LineApi; s: LineState; t: Terms }) {
     const i = setInterval(() => setNow(Date.now() / 1000), 1_000);
     return () => clearInterval(i);
   }, []);
-  const [pledge, setPledge] = useState(plain(s.shares || s.pledged));
+  // null: follow what the visitor holds, until they type an amount
+  const [pledge, setPledge] = useState<string | null>(null);
+  const pledgeValue = pledge ?? plain(s.shares);
   const [amount, setAmount] = useState("1000");
   const [tenor, setTenor] = useState(300);
   const [dest, setDest] = useState<"partner" | "other">("partner");
@@ -217,8 +219,9 @@ function Workspace({ api, s, t }: { api: LineApi; s: LineState; t: Terms }) {
 
         <div className="acts">
           {!s.approved && !s.lot && (
-            <Action title="Apply again" text="A default closes the line. The desk reopens it when you apply again with 1 XLM." next busy={is("apply")} button="Apply again" onSubmit={api.apply} after={<Outcome note={note} acts={["apply"]} />} />
+            <Action title="Apply again" text="A default closes the line. The desk reopens it when you apply again with 1 XLM." next busy={is("apply")} button="Apply again" onSubmit={api.apply} />
           )}
+          <Outcome note={note} acts={["apply"]} />
 
           {s.draws.map((d, i) => (
             <Action
@@ -244,16 +247,16 @@ function Workspace({ api, s, t }: { api: LineApi; s: LineState; t: Terms }) {
           {s.shares > 0n && !s.lot && s.approved && (
             <Action
               title="Pledge fund shares"
-              text={`Unlocks ${fmt(unlocks(units(pledge)))} USDC of credit at ${pct(t.ltvBps, 0)} of the fund's NAV. You keep the yield.`}
+              text={`Unlocks ${fmt(unlocks(units(pledgeValue)))} USDC of credit at ${pct(t.ltvBps, 0)} of the fund's NAV. You keep the yield.`}
               next={at.next === "pledge"}
               busy={is("pledge")}
               button="Pledge"
               onSubmit={() => {
-                const v = read("pledge", pledge, s.shares, "tMMF");
-                if (v) api.pledge(v);
+                const v = read("pledge", pledgeValue, s.shares, "tMMF");
+                if (v) api.pledge(v).then(() => setPledge(null));
               }}
             >
-              <Amount label="Fund shares" unit="tMMF" value={pledge} set={setPledge} />
+              <Amount label="Fund shares" unit="tMMF" value={pledgeValue} set={setPledge} />
             </Action>
           )}
           <Outcome note={note} acts={["pledge"]} />

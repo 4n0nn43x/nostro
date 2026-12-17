@@ -81,7 +81,7 @@ The script needs only Node and internet access. It funds 7 fresh accounts with f
 | Contract tests | `cargo test --workspace` | 39 passed (facility 29 with the property test, fund 5, oracle 5) |
 | Build the wasm | `make wasm` (Stellar CLI 30) | facility 53 KB, fund 11 KB, oracle 7 KB |
 | End to end on testnet | `npm run demo` | "Done in about 360 s, 36 transactions" |
-| A visitor's credit line, against the hosted desk | `npm run line` | "all checks passed" in about 5 minutes: 3 refusals, a W-address repayment, a default recovered |
+| A visitor's credit line, against the hosted desk | `npm run line` | "all checks passed" in about 5 minutes: 5 refusals, a W-address repayment, a default recovered |
 | Fees and timings of a run | `npm run measure` | table in [`docs/measurements.md`](docs/measurements.md) |
 
 Testnet runs to read without running anything: [`proofs/testnet-run.json`](proofs/testnet-run.json) (lifecycle) and [`deployments/testnet.json`](deployments/testnet.json) (live facility, with its deployment transactions).
@@ -94,10 +94,10 @@ Testnet runs to read without running anything: [`proofs/testnet-run.json`](proof
 | Stellar Asset Contract admin handed to a contract | [`contracts/fund/src/lib.rs:150`](contracts/fund/src/lib.rs#L150), [`:160`](contracts/fund/src/lib.rs#L160), [`:170`](contracts/fund/src/lib.rs#L170), [`:216`](contracts/fund/src/lib.rs#L216) | The fund's transfer agent onboards, freezes, claws back and mints through `set_authorized`, `clawback`, `mint` |
 | Issuer approval as the liquidation whitelist | [`contracts/facility/src/lib.rs:762`](contracts/facility/src/lib.rs#L762) | The auction sends shares with a plain SAC transfer; the asset refuses any buyer the fund did not approve |
 | `MuxedAddress` payouts (CAP-84) | [`contracts/facility/src/lib.rs:477`](contracts/facility/src/lib.rs#L477), [`:534`](contracts/facility/src/lib.rs#L534) | Draws land in the payout partner's sub-account |
-| Muxed contract W addresses and `to_muxed_id` events | [`sdk/nostro.ts:332`](sdk/nostro.ts#L332), [`sdk/nostro.ts:383`](sdk/nostro.ts#L383), [`sdk/line.ts:189`](sdk/line.ts#L189), [`contracts/facility/src/lib.rs:563`](contracts/facility/src/lib.rs#L563) | Each draw has its own repayment address that any bank or wallet can pay |
+| Muxed contract W addresses and `to_muxed_id` events | [`sdk/nostro.ts:347`](sdk/nostro.ts#L347), [`sdk/nostro.ts:398`](sdk/nostro.ts#L398), [`sdk/line.ts:189`](sdk/line.ts#L189), [`contracts/facility/src/lib.rs:563`](contracts/facility/src/lib.rs#L563) | Each draw has its own repayment address that any bank or wallet can pay |
 | Unified asset events (CAP-67): a classic payment emits a `transfer` event that carries its memo | [`sdk/line.ts:90`](sdk/line.ts#L90), [`sdk/line.ts:218`](sdk/line.ts#L218), [`scripts/keeper.ts:152`](scripts/keeper.ts#L152) | A company applies for credit by paying the desk with a memo; the desk answers from the ledger, with no server in between |
 | SEP-40 oracle interface, RedStone layout | [`contracts/oracle/src/lib.rs:108`](contracts/oracle/src/lib.rs#L108), [`contracts/facility/src/lib.rs:33`](contracts/facility/src/lib.rs#L33) | The facility reads RedStone on mainnet without a code change |
-| RedStone on mainnet (USDY NAV) | [`sdk/nostro.ts:342`](sdk/nostro.ts#L342) | The testnet NAV mirrors the live USDY price |
+| RedStone on mainnet (USDY NAV) | [`sdk/nostro.ts:357`](sdk/nostro.ts#L357) | The testnet NAV mirrors the live USDY price |
 | `authorize_as_current_contract` | [`contracts/facility/src/lib.rs:808`](contracts/facility/src/lib.rs#L808) | The facility pre-authorizes the fund burning its seized shares during redemption |
 | Constructors, `#[contractevent]`, TTL extension | [`contracts/facility/src/lib.rs:76`](contracts/facility/src/lib.rs#L76), [`types.rs`](contracts/facility/src/types.rs), [`lib.rs:1066`](contracts/facility/src/lib.rs#L1066) | One-transaction deployment, indexable events, state that does not expire |
 | Upgrades through `update_current_contract` | [`contracts/facility/src/lib.rs:229`](contracts/facility/src/lib.rs#L229) | Admin-controlled code upgrades |

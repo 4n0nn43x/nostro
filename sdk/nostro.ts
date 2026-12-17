@@ -251,12 +251,27 @@ export function facilityError(e: unknown): string {
   return m ? (FACILITY_ERRORS[Number(m[1])] ?? `#${m[1]}`) : String(e).slice(0, 200);
 }
 
-/** A call the contract refused in simulation. `code` is the facility error name. */
+/** Stellar Asset Contract errors a caller can run into. */
+const TOKEN_ERRORS: Record<string, string> = { 6: "AccountMissing", 10: "InsufficientBalance", 11: "NotAuthorized", 13: "TrustlineMissing" };
+
+/**
+ * Name of the error that stopped a simulation. Error numbers belong to the
+ * contract that raised them, often the token a facility call moves: the first
+ * diagnostic error event says which contract that is.
+ */
+function refusal(sim: rpc.Api.SimulateTransactionErrorResponse, called: string): string {
+  const number = sim.error.match(/Error\(Contract, #(\d+)\)/)?.[1];
+  const raised = sim.events.map((e) => e.event).find((e) => e.contractId && scValToNative(e.body.value.topics[0]) === "error");
+  const origin = raised ? StrKey.encodeContract(raised.contractId!.toBytes() as Buffer) : called;
+  if (!number || origin === called) return facilityError(sim.error);
+  return TOKEN_ERRORS[number] ?? `error ${number} of ${origin}`;
+}
+
+/** A call the network refused in simulation. `code` is the error name. */
 export class Refused extends Error {
   constructor(
     label: string,
     readonly code: string,
-    readonly detail: string,
   ) {
     super(`${label}: ${code}`);
   }
@@ -268,7 +283,7 @@ const simulate = (c: Ctr, method: string, args: Record<string, unknown>) => retr
 /** Send a contract call, without logging a step. */
 export async function invoke(c: Ctr, method: string, args: Record<string, unknown>, label: string) {
   const tx = await simulate(c, method, args);
-  if (rpc.Api.isSimulationError(tx.simulation)) throw new Refused(label, facilityError(tx.simulation.error), String(tx.simulation.error));
+  if (rpc.Api.isSimulationError(tx.simulation)) throw new Refused(label, refusal(tx.simulation, c.options.contractId));
   const t0 = Date.now();
   const sent = await tx.signAndSend();
   const r = sent.getTransactionResponse;
@@ -302,7 +317,7 @@ export async function view(c: Ctr, method: string, args: Record<string, unknown>
 /** Simulate a call that must be refused; returns the facility error name. */
 export async function refused(c: Ctr, method: string, args: Record<string, unknown>): Promise<string> {
   const tx = await simulate(c, method, args);
-  if (rpc.Api.isSimulationError(tx.simulation)) return facilityError(tx.simulation.error);
+  if (rpc.Api.isSimulationError(tx.simulation)) return refusal(tx.simulation, c.options.contractId);
   throw new Error(`${method} was expected to fail`);
 }
 

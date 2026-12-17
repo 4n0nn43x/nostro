@@ -50,7 +50,6 @@ const why = (e: unknown) => String((e as Error)?.message ?? e).slice(0, 220);
 
 /** What a refusal means for the visitor. */
 function explain(e: Refused, s: LineState, t: Terms): string {
-  if (/trustline/i.test(e.detail)) return "this address has no USDC trustline, so it cannot receive the payout.";
   switch (e.code) {
     case "OverLimit":
       return `the desk approved you for ${fmt(s.limit)} USDC in total.`;
@@ -68,6 +67,11 @@ function explain(e: Refused, s: LineState, t: Terms): string {
       return "your line is closed. Apply again first.";
     case "BadTenor":
       return `an advance lasts ${t.maxTenor / 60} minutes at most here.`;
+    case "TrustlineMissing":
+    case "AccountMissing":
+      return "this address has no USDC trustline on testnet, so it cannot receive the payout.";
+    case "InsufficientBalance":
+      return "your treasury does not hold that much.";
     case "PriceStale":
     case "PriceMissing":
       return "the fund's NAV is too old to lend against.";
