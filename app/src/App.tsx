@@ -1,9 +1,11 @@
 import { C, NET } from "./data.ts";
 import { Facility, useSnapshot } from "./Facility.tsx";
 import { Gap } from "./Gap.tsx";
+import { YourLine } from "./Line.tsx";
 import { RunPanel } from "./RunPanel.tsx";
 import { receipt, useRun } from "./run.ts";
 import { Link, Mark, Receipt, short } from "./ui.tsx";
+import { useLine } from "./useLine.ts";
 
 const SOURCE = "https://github.com/4n0nn43x/nostro";
 const RECORDED_NAV = 1.15691246; // live USDY NAV at the recorded run, until the chain answers
@@ -35,9 +37,10 @@ export function App() {
   const { run, start } = useRun();
   const facility = useSnapshot();
   const s = facility.snap;
-  const startHere = () => {
-    start();
-    document.getElementById("run")?.scrollIntoView({ behavior: "smooth" });
+  const line = useLine();
+  const openHere = () => {
+    if (!line.line && !line.stages) line.open(false);
+    document.getElementById("line")?.scrollIntoView({ behavior: "smooth" });
   };
 
   return (
@@ -47,8 +50,9 @@ export function App() {
           <Mark /> Nostro
         </a>
         <nav>
-          <a href="#run">The loan</a>
+          <a href="#line">Your line</a>
           <a href="#why">The collateral</a>
+          <a href="#run">Full lifecycle</a>
           <a href="#facility">Live facility</a>
           <Link href={SOURCE}>Source</Link>
         </nav>
@@ -60,19 +64,19 @@ export function App() {
             <h1>Credit for the days between paying out and getting paid</h1>
             <p>Remittance companies pay recipients before their customers' money settles. With Nostro they pledge the tokenized T-bill fund shares they already hold, and draw USDC on Stellar in seconds.</p>
             <div className="actions">
-              <button className="primary" disabled={run.state === "running"} onClick={startHere}>
-                {run.state === "running" ? "Running on testnet" : "Run it on testnet"}
+              <button className="primary" onClick={openHere}>
+                {line.line ? "Go to your credit line" : line.stages ? "Opening your credit line" : "Open a test credit line"}
               </button>
               <a className="secondary" href="#run">
-                See a recorded run
+                Watch a whole loan
               </a>
             </div>
-            <p className="caption">36 real transactions in about 6 minutes, no wallet needed</p>
+            <p className="caption">No wallet needed, and every step is a real Stellar transaction</p>
           </div>
           <Gap nav={s?.nav ? Number(s.nav.price) / 1e8 : RECORDED_NAV} ltv={(s?.ltvBps ?? 9_000) / 10_000} />
         </section>
 
-        <RunPanel run={run} start={start} />
+        <YourLine api={line} />
 
         <section id="why">
           <header className="section-head">
@@ -93,6 +97,8 @@ export function App() {
             ))}
           </ul>
         </section>
+
+        <RunPanel run={run} start={start} />
 
         <Facility {...facility} />
       </main>

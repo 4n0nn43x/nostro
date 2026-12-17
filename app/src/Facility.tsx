@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
+import type { FacilityEvent } from "../../sdk/nostro.ts";
 import { C, NET, fmt, snapshot, type BorrowerRow, type Snapshot } from "./data.ts";
-import { Copy, Link, Receipt, ago, nav, pct, short, until } from "./ui.tsx";
+import { Copy, Link, Meter, Receipt, ago, nav, pct, short, until } from "./ui.tsx";
 
 export function useSnapshot() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
@@ -53,8 +54,16 @@ function eventDetail(name: string, d: any): string {
       return `${m(d.amount)} USDC to ${short(String(d.to))}${d.to_muxed_id != null ? `, sub-account ${d.to_muxed_id}` : ""}`;
     case "repaid":
       return `${m(BigInt(d.interest) + BigInt(d.principal))} USDC on draw ${d.draw_id}${d.inbound ? " through its W address" : ""}${d.closed ? ", closed" : ""}`;
+    case "borrower_set":
+      return `limit ${m(d.limit)} USDC at ${pct(d.rate_bps)} a year`;
     case "collateral_moved":
-      return `${m(d.amount)} tMMF`;
+      return BigInt(d.amount ?? d) < 0n ? `${m(-BigInt(d.amount ?? d))} tMMF taken back` : `${m(d.amount ?? d)} tMMF pledged`;
+    case "redemption_requested":
+      return `${m(d.amount)} tMMF at NAV`;
+    case "recovered":
+      return `${m(d.to_debt)} USDC repaid to lenders`;
+    case "lot_closed":
+      return BigInt(d.shortfall) === 0n ? "debt covered, unsold shares returned" : `${m(d.shortfall)} USDC short, ${m(d.reserve_cover)} from the reserve`;
     case "collateral_sold":
       return `${m(d.amount)} tMMF for ${m(d.cost)} USDC`;
     case "liquidated":
@@ -65,6 +74,22 @@ function eventDetail(name: string, d: any): string {
       return "";
   }
 }
+
+/** Facility events with their receipts, newest first. */
+export const Movements = ({ events, empty }: { events: FacilityEvent[]; empty: string }) => (
+  <ul className="steps">
+    {events.length === 0 && <li>{empty}</li>}
+    {events.map((e, i) => (
+      <li key={i}>
+        <span>{EVENT_LABEL[e.name] ?? e.name}</span>
+        <span className="muted">{eventDetail(e.name, e.data)}</span>
+        <span className="num">
+          <span className="muted">{ago(Date.parse(e.at) / 1000)}</span> <Receipt url={`${NET.explorer}/tx/${e.txHash}`} />
+        </span>
+      </li>
+    ))}
+  </ul>
+);
 
 /** What the position means: how far the fund can fall before a margin call. */
 function Position({ b, s }: { b: BorrowerRow; s: Snapshot }) {
@@ -84,11 +109,7 @@ function Position({ b, s }: { b: BorrowerRow; s: Snapshot }) {
   return (
     <article className="position">
       <h3 className={bad ? "bad" : undefined}>{headline}</h3>
-      <div className="meter" role="img" aria-label={`Debt is ${(used * 100).toFixed(1)}% of collateral value, margin call at ${pct(s.liqBps, 0)}`}>
-        <div className="bar advance" style={{ width: `${Math.min(100, used * 100)}%` }} />
-        <i style={{ left: pct(s.ltvBps) }} />
-        <i className="limit" style={{ left: pct(s.liqBps) }} />
-      </div>
+      <Meter used={used} ltvBps={s.ltvBps} liqBps={s.liqBps} />
       <dl className="meter-key">
         <div>
           <dt>Owed</dt>
@@ -209,18 +230,7 @@ export function Facility({ snap: s, error, load }: ReturnType<typeof useSnapshot
 
           <div className="block">
             <h3>Latest movements</h3>
-            <ul className="steps">
-              {s.events.length === 0 && <li>No movement in the last week</li>}
-              {s.events.slice(0, 8).map((e, i) => (
-                <li key={i}>
-                  <span>{EVENT_LABEL[e.name] ?? e.name}</span>
-                  <span className="muted">{eventDetail(e.name, e.data)}</span>
-                  <span className="num">
-                    <span className="muted">{ago(Date.parse(e.at) / 1000)}</span> <Receipt url={`${NET.explorer}/tx/${e.txHash}`} />
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <Movements events={s.events.slice(0, 8)} empty="No movement in the last week" />
           </div>
         </>
       )}

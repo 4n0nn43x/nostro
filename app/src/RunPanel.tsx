@@ -63,8 +63,8 @@ export function RunPanel({ run, start }: { run: Run; start: () => void }) {
   return (
     <section id="run">
       <header className="section-head">
-        <h2>One loan from first deposit to recovery</h2>
-        <button className="primary" disabled={run.state === "running"} onClick={start}>
+        <h2>A whole loan, from first deposit to recovery</h2>
+        <button className="secondary" disabled={run.state === "running"} onClick={start}>
           {run.state === "running" ? "Running on testnet" : run.state === "recorded" ? "Run it on testnet" : "Run it again"}
         </button>
       </header>

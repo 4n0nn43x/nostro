@@ -12,6 +12,11 @@ export const span = (sec: number) => {
   const s = Math.max(0, Math.round(sec));
   return s < 90 ? `${s} s` : s < 5400 ? `${Math.round(s / 60)} min` : s < 172_800 ? `${(s / 3600).toFixed(1)} h` : `${(s / 86400).toFixed(1)} days`;
 };
+/** Countdown, 1:05. */
+export const clock = (sec: number) => {
+  const s = Math.max(0, Math.ceil(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
 export const ago = (ts: number) => `${span(Date.now() / 1000 - ts)} ago`;
 export const until = (ts: number) => (ts * 1000 <= Date.now() ? "due now" : `in ${span(ts - Date.now() / 1000)}`);
 
@@ -48,6 +53,15 @@ export function Copy({ text, label }: { text: string; label: string }) {
     </button>
   );
 }
+
+/** Debt as a share of collateral value, with the two thresholds. */
+export const Meter = ({ used, ltvBps, liqBps }: { used: number; ltvBps: number; liqBps: number }) => (
+  <div className="meter" role="img" aria-label={`Debt is ${(used * 100).toFixed(1)}% of collateral value, borrowing stops at ${pct(ltvBps, 0)}, margin call at ${pct(liqBps, 0)}`}>
+    <div className="bar advance" style={{ transform: `scaleX(${Math.min(1, used)})` }} hidden={!used} />
+    <i style={{ left: pct(ltvBps) }} />
+    <i className="limit" style={{ left: pct(liqBps) }} />
+  </div>
+);
 
 /** Two dates and the money that bridges them. */
 export const Mark = () => (
