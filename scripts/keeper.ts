@@ -2,11 +2,14 @@
 //  1. mirrors the live USDY NAV from RedStone (mainnet) into the testnet oracle,
 //  2. approves the accounts that applied for a credit line (practice facility):
 //     fund holder registry, then the facility's limit and rate,
-//  3. attributes USDC sent to draw W addresses (to_muxed_id) with apply_inbound,
+//  3. settles USDC sent to draw W addresses (to_muxed_id) with settle_inbound:
+//     the draw takes its debt, any excess goes back to the sender,
 //  4. opens margin calls, cures, liquidates, redeems and resolves lots,
 //  5. fills the lenders' withdrawal queue,
 //  6. rolls the demo borrower's draws before they mature, when its key
 //     (NOSTRO_BORROWER_SECRET) is in .env.
+// Every hour it also extends the contracts' code and instances to 30 days
+// once under 25, so that rent never lands in a visitor's transaction.
 // Margin calls, liquidations, redemptions and the queue are permissionless
 // on-chain; the rest needs the desk key of the facility, in .env.
 //
@@ -15,33 +18,33 @@
 //   npm run keeper -- --once      single pass
 import { Keypair } from "@stellar/stellar-sdk";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { applications, type Deployment } from "../sdk/line.ts";
 import {
   NET,
+  Refused,
   call,
   client,
   facilityError,
   facilityEvents,
+  fmt,
   inboundTransfers,
+  keepAlive,
+  mirrorNav,
   nowSec,
   onStep,
-  redstoneUsdy,
   server,
   setWasmLoader,
+  settleArgs,
   sleep,
   view,
 } from "../sdk/nostro.ts";
+import { ROOT, loadEnv } from "./env.ts";
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 setWasmLoader(async (file) => readFileSync(join(ROOT, existsSync(join(ROOT, "target/wasm32v1-none/release", file)) ? "target/wasm32v1-none/release" : "artifacts", file)));
 onStep((s) => "step" in s && console.log(`${new Date().toISOString()}  ${s.step}${s.note ? ` (${s.note})` : ""}${s.url ? `  ${s.url}` : ""}`));
 
-for (const line of existsSync(join(ROOT, ".env")) ? readFileSync(join(ROOT, ".env"), "utf8").split("\n") : []) {
-  const m = line.match(/^([A-Z_]+)=(.*)$/);
-  if (m && !process.env[m[1]]) process.env[m[1]] = m[2];
-}
+loadEnv();
 type Config = Deployment & { borrowers: string[]; terms?: { limit: string; rate_bps: number } };
 type State = { applied: string[]; cursor: number; applicants: string[]; watch: string[] };
 
@@ -68,10 +71,10 @@ async function keeper(name: string, secret: string) {
   const fac = await client(C.facility, desk, "facility");
   const oracle = await client(C.oracle, desk, "oracle");
   const fund = await client(C.fund, desk, "fund");
-  const asset = { tag: "Stellar", values: [C.tmmf] };
   const prm = await view(fac, "params");
   const rolling = name === "testnet" && process.env.NOSTRO_BORROWER_SECRET ? Keypair.fromSecret(process.env.NOSTRO_BORROWER_SECRET) : null;
   let navChecked = 0;
+  let ttlChecked = 0;
   console.log(`keeper for the ${name} facility ${NET.explorer}/contract/${C.facility}`);
 
   /** Margin calls, liquidation and recovery of one borrower. False once there is nothing left to watch. */
@@ -113,13 +116,11 @@ async function keeper(name: string, secret: string) {
     // 1. NAV
     if (Date.now() - navChecked >= 60_000) {
       navChecked = Date.now();
-      await attempt("nav", async () => {
-        const nav = await redstoneUsdy();
-        const last = await view(oracle, "lastprice", { asset });
-        if (!last || last.price !== nav.price || nowSec() - BigInt(last.timestamp) > NAV_REFRESH) {
-          await call(oracle, "set_price", { publisher: desk.publicKey(), asset, price: nav.price, timestamp: nowSec() - 5n }, "NAV published", `${Number(nav.price) / 1e8} from RedStone USDY, ${name}`);
-        }
-      });
+      await attempt("nav", () => mirrorNav(oracle, desk.publicKey(), C.tmmf, NAV_REFRESH, true, `, ${name}`));
+    }
+    if (Date.now() - ttlChecked >= 3_600_000) {
+      ttlChecked = Date.now();
+      await attempt("ttl", () => keepAlive(desk, [C.facility, C.fund, C.oracle]));
     }
 
     // 2 and 3. what reached the desk and the facility since the last pass
@@ -135,13 +136,17 @@ async function keeper(name: string, secret: string) {
       state.watch = [...new Set([...state.watch, ...moves.filter((m) => m.name === "drawn").map((m) => String(m.topics[0]))])];
       for (const ev of inbound) {
         if (state.applied.includes(ev.id)) continue;
-        const d = await view(fac, "draw_info", { draw_id: ev.drawId });
-        const free: bigint = await view(fac, "unallocated");
-        const amount = ev.amount < free ? ev.amount : free;
-        if (d && amount > 0n) {
-          await call(fac, "apply_inbound", { draw_id: ev.drawId, amount }, `inbound applied to draw ${ev.drawId}`, `tx ${ev.txHash.slice(0, 10)}`);
-        } else {
-          console.log(`${new Date().toISOString()}  inbound ${ev.txHash.slice(0, 10)} for draw ${ev.drawId}: no open draw, left unallocated`);
+        // The contract settles a transfer once at most (AlreadySettled after
+        // that), so a pass that dies before saving its state cannot pay or
+        // refund twice: network trouble throws and the next pass retries. A
+        // refusal, such as a sender who can no longer receive, is final: logged
+        // once, the cash stays unallocated.
+        try {
+          const [paid, back]: [bigint, bigint] = await call(fac, "settle_inbound", settleArgs(ev), `inbound settled on draw ${ev.drawId}`, `tx ${ev.txHash.slice(0, 10)}`);
+          if (back > 0n) console.log(`${new Date().toISOString()}  ${fmt(paid)} USDC paid, ${fmt(back)} USDC sent back to ${ev.from.slice(0, 8)}`);
+        } catch (e) {
+          if (!(e instanceof Refused)) throw e;
+          console.log(`${new Date().toISOString()}  inbound ${ev.txHash.slice(0, 10)} not settled: ${e.code}`);
         }
         state.applied.push(ev.id);
       }

@@ -183,6 +183,13 @@ impl T {
             .draw(&self.borrower, &amount, &tenor, MuxedAddress::from(to))
     }
 
+    /// Settle inbound transfer number `n` (it stands for the transaction hash).
+    pub fn settle(&self, n: u8, draw: u64, amount: i128, from: &Address) -> (i128, i128) {
+        let tx = BytesN::from_array(&self.e, &[n; 32]);
+        self.fac
+            .settle_inbound(&tx, &0, &draw, &amount, MuxedAddress::from(from.clone()))
+    }
+
     /// Check the accounting identities that must hold after any operation.
     pub fn invariants(&self) {
         let p = self.fac.pool();
@@ -196,6 +203,13 @@ impl T {
         assert!(p.reserve >= 0 && p.reserve <= p.cash);
         assert!(p.principal >= 0 && p.interest >= 0 && p.in_default >= 0 && p.owed >= 0);
         assert!(self.fac.lender_assets() >= 0);
+        // every fund share the facility holds is pledged by, or seized from, the borrower
+        let held = |m: Option<soroban_sdk::Map<Address, i128>>| {
+            m.and_then(|m| m.get(self.tmmf.clone())).unwrap_or(0)
+        };
+        let pledged = held(self.fac.borrower(&self.borrower).map(|b| b.collateral));
+        let seized = held(self.fac.lot(&self.borrower).map(|l| l.collateral));
+        assert_eq!(self.tmmf_t.balance(&self.fac_id), pledged + seized);
     }
 }
 
@@ -436,25 +450,57 @@ fn missing_price_is_reported() {
 // ---------------- settlement through muxed contract addresses ----------------
 
 #[test]
-fn transfer_to_w_address_is_attributed_by_agent() {
+fn transfer_to_w_address_is_settled_once_and_the_excess_returned() {
     let t = T::new();
     t.pledge(100_000 * U);
     let id = t.draw(50_000 * U, 3 * DAYS);
     t.warp(DAYS);
     let debt = t.fac.draw_debt(&id);
-    // The borrower's bank pays the draw's W address: W(facility, draw id).
+    // The borrower's bank pays the draw's W address, W(facility, draw id), a little too much.
     let w = MuxedAddress::new(t.fac_id.clone(), id);
     let bank = Address::generate(&t.e);
     t.usdc.mint(&bank, &(60_000 * U));
-    t.usdc_t.transfer(&bank, &w, &debt);
-    assert_eq!(t.fac.unallocated(), debt);
+    let sent = debt + 1_000 * U;
+    t.usdc_t.transfer(&bank, &w, &sent);
+    assert_eq!(t.fac.unallocated(), sent);
+    let tx = BytesN::from_array(&t.e, &[1; 32]);
+    let from = MuxedAddress::from(bank.clone());
     assert_eq!(
-        t.fac.try_apply_inbound(&id, &(debt + 1)),
+        t.fac.try_settle_inbound(&tx, &0, &id, &(sent + 1), &from),
         Err(Ok(err(Error::UnallocatedTooLow)))
     );
-    assert_eq!(t.fac.apply_inbound(&id, &debt), debt);
+    assert_eq!(t.settle(1, id, sent, &bank), (debt, 1_000 * U));
+    assert_eq!(t.usdc_t.balance(&bank), 60_000 * U - debt);
     assert_eq!(t.fac.unallocated(), 0);
     assert_eq!(t.fac.draw_info(&id), None);
+    // fresh unallocated cash arrives, yet the same transfer cannot be settled again
+    t.usdc_t.transfer(&bank, &w, &U);
+    assert_eq!(
+        t.fac.try_settle_inbound(&tx, &0, &id, &U, &from),
+        Err(Ok(err(Error::AlreadySettled)))
+    );
+    t.invariants();
+}
+
+#[test]
+fn transfer_to_a_closed_draw_goes_back_to_its_sender() {
+    let t = T::new();
+    t.pledge(100_000 * U);
+    let id = t.draw(10_000 * U, 3 * DAYS);
+    t.fac.repay(&t.borrower, &id, &(20_000 * U));
+    let bank = Address::generate(&t.e);
+    t.usdc.mint(&bank, &(5_000 * U));
+    t.usdc_t
+        .transfer(&bank, MuxedAddress::new(t.fac_id.clone(), id), &(5_000 * U));
+    // back to the sub-account the bank names
+    let back = MuxedAddress::new(bank.clone(), 9u64);
+    let tx = BytesN::from_array(&t.e, &[2; 32]);
+    assert_eq!(
+        t.fac.settle_inbound(&tx, &0, &id, &(5_000 * U), &back),
+        (0, 5_000 * U)
+    );
+    assert_eq!(t.usdc_t.balance(&bank), 5_000 * U);
+    assert_eq!(t.fac.unallocated(), 0);
     t.invariants();
 }
 
@@ -734,6 +780,159 @@ fn redemption_at_nav_after_auction_window() {
     t.invariants();
 }
 
+// ---------------- issuer controls ----------------
+
+/// The fund's manager signs once; the fund grants the asset's clawback for
+/// that call only, and the facility takes the shares off the borrower's books.
+#[test]
+fn issuer_claws_back_part_of_one_pledge() {
+    let t = T::new();
+    t.pledge(100_000 * U);
+    t.draw(50_000 * U, 3 * DAYS);
+    let manager = t.fund.manager();
+    let amount = 10_000 * U;
+    t.e.mock_auths(&[MockAuth {
+        address: &manager,
+        invoke: &MockAuthInvoke {
+            contract: &t.fund.address,
+            fn_name: "clawback_pledge",
+            args: (t.fac_id.clone(), t.borrower.clone(), amount).into_val(&t.e),
+            sub_invokes: &[],
+        },
+    }]);
+    t.fund.clawback_pledge(&t.fac_id, &t.borrower, &amount);
+    t.e.mock_all_auths();
+    let b = t.fac.borrower(&t.borrower).unwrap();
+    assert_eq!(b.collateral.get(t.tmmf.clone()), Some(90_000 * U));
+    assert_eq!(b.call_deadline, 0, "still covered: no margin call");
+    t.invariants();
+}
+
+#[test]
+fn clawback_that_uncovers_the_debt_opens_a_margin_call() {
+    let t = T::new();
+    t.pledge(100_000 * U);
+    t.draw(100_000 * U, 5 * DAYS);
+    t.fund
+        .clawback_pledge(&t.fac_id, &t.borrower, &(20_000 * U));
+    assert_eq!(
+        t.fac.borrower(&t.borrower).unwrap().call_deadline,
+        t.now() + 24 * HOUR
+    );
+    t.warp(24 * HOUR);
+    t.nav(NAV0);
+    assert!(t.fac.liquidate(&t.borrower) > 100_000 * U);
+    t.invariants();
+}
+
+#[test]
+fn clawback_reaches_seized_shares() {
+    let t = T::new();
+    defaulted_by_overdue(&t);
+    t.fund
+        .clawback_pledge(&t.fac_id, &t.borrower, &(10_000 * U));
+    let lot = t.fac.lot(&t.borrower).unwrap();
+    assert_eq!(lot.collateral.get(t.tmmf.clone()), Some(90_000 * U));
+    t.invariants();
+}
+
+#[test]
+fn only_the_asset_admin_claws_back_and_only_what_is_pledged() {
+    let t = T::new();
+    t.pledge(10_000 * U);
+    assert_eq!(
+        t.fac
+            .try_issuer_clawback(&t.tmmf, &t.borrower, &(10_001 * U)),
+        Err(Ok(err(Error::NotEnoughCollateral)))
+    );
+    // the borrower signs, but the asset's admin is the fund
+    t.e.mock_auths(&[MockAuth {
+        address: &t.borrower,
+        invoke: &MockAuthInvoke {
+            contract: &t.fac_id,
+            fn_name: "issuer_clawback",
+            args: (t.tmmf.clone(), t.borrower.clone(), U).into_val(&t.e),
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(t.fac.try_issuer_clawback(&t.tmmf, &t.borrower, &U).is_err());
+    // the admin's authorization for the asset's clawback alone does not let
+    // a caller pick whose pledge it comes off
+    let admin = t.fund.address.clone();
+    t.e.mock_auths(&[MockAuth {
+        address: &admin,
+        invoke: &MockAuthInvoke {
+            contract: &t.tmmf,
+            fn_name: "clawback",
+            args: (t.fac_id.clone(), U).into_val(&t.e),
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(t.fac.try_issuer_clawback(&t.tmmf, &t.borrower, &U).is_err());
+}
+
+#[test]
+fn a_frozen_borrower_cannot_borrow_against_its_shares() {
+    let t = T::new();
+    t.pledge(100_000 * U);
+    t.fund.freeze_holder(&t.borrower);
+    let pos = t.fac.position(&t.borrower);
+    assert_eq!(pos.borrow_limit, 0);
+    assert!(pos.liq_value > 0, "the shares still secure what is owed");
+    let to = MuxedAddress::from(t.lender.clone());
+    assert_eq!(
+        t.fac.try_draw(&t.borrower, &U, &DAYS, &to),
+        Err(Ok(err(Error::OverCollateralLimit)))
+    );
+    // the asset itself refuses to send them back
+    assert!(t
+        .fac
+        .try_withdraw_collateral(&t.borrower, &t.tmmf, &U)
+        .is_err());
+    t.fund.approve_holder(&t.borrower);
+    t.draw(U, DAYS);
+    t.invariants();
+}
+
+#[test]
+fn freezing_one_borrower_leaves_the_others_alone() {
+    let t = T::new();
+    let other = Address::generate(&t.e);
+    t.fund.approve_holder(&other);
+    t.usdc.mint(&other, &(100_000 * U));
+    let shares = t.fund.subscribe(&other, &(50_000 * U));
+    t.fac.set_borrower(&other, &(50_000 * U), &800, &true);
+    t.fac.deposit_collateral(&other, &t.tmmf, &shares);
+    t.pledge(100_000 * U);
+    t.fund.freeze_holder(&t.borrower);
+    let to = MuxedAddress::from(t.lender.clone());
+    t.fac.draw(&other, &(10_000 * U), &DAYS, &to);
+    t.fac.withdraw_collateral(&other, &t.tmmf, &(1_000 * U));
+    assert!(t.fac.position(&other).borrow_limit > 10_000 * U);
+}
+
+#[test]
+fn a_frozen_borrower_keeps_its_unsold_shares_pledged() {
+    let t = T::new();
+    let claim = defaulted_by_overdue(&t);
+    let friend = Address::generate(&t.e);
+    t.usdc.mint(&friend, &claim);
+    t.fac.settle_default(&friend, &t.borrower, &claim);
+    t.fund.freeze_holder(&t.borrower);
+    let wallet = t.tmmf_t.balance(&t.borrower);
+    t.fac.resolve(&t.borrower);
+    let b = t.fac.borrower(&t.borrower).unwrap();
+    assert!(!b.defaulted);
+    assert_eq!(b.collateral.get(t.tmmf.clone()), Some(100_000 * U));
+    assert_eq!(t.tmmf_t.balance(&t.borrower), wallet);
+    t.invariants();
+    // still within the issuer's reach
+    t.fund
+        .clawback_pledge(&t.fac_id, &t.borrower, &(100_000 * U));
+    assert_eq!(t.fac.borrower(&t.borrower).unwrap().collateral.len(), 0);
+    t.invariants();
+}
+
 // ---------------- losses ----------------
 
 #[test]
@@ -917,7 +1116,12 @@ fn privileged_calls_need_their_role() {
     assert!(t.fac.try_set_borrower(&x, &1, &1, &true).is_err());
     assert!(t.fac.try_set_paused(&true).is_err());
     assert!(t.fac.try_set_params(&params()).is_err());
-    assert!(t.fac.try_apply_inbound(&1, &1).is_err());
+    let tx = BytesN::from_array(&t.e, &[0; 32]);
+    assert!(t
+        .fac
+        .try_settle_inbound(&tx, &0, &1, &1, MuxedAddress::from(x.clone()))
+        .is_err());
+    assert!(t.fac.try_issuer_clawback(&t.tmmf, &t.borrower, &1).is_err());
     assert!(t.fac.try_withdraw_reserve(&x, &1).is_err());
     assert!(t
         .fac

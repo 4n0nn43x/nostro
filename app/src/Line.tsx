@@ -229,7 +229,7 @@ function Workspace({ api, s, t }: { api: LineApi; s: LineState; t: Terms }) {
               title={`Repay advance ${d.id}`}
               text={
                 <>
-                  Send USDC to <Copy text={d.w} label={`repayment address of advance ${d.id}`} /> from any wallet or bank. The address is the loan number, so the transfer needs no message. Or wait {d.maturity > now ? clock(d.maturity - now) : "a little longer"} and see what a missed date costs.
+                  Send USDC to <Copy text={d.w} label={`repayment address of advance ${d.id}`} /> from any wallet or bank. The address is the loan number, so the transfer needs no message, and anything above the debt comes back. Or wait {d.maturity > now ? clock(d.maturity - now) : "a little longer"} and see what a missed date costs.
                 </>
               }
               next={at.next === "repay" && i === 0}

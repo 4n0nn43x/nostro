@@ -1,4 +1,4 @@
-use soroban_sdk::{contracterror, contractevent, contracttype, Address, Map, Symbol, Vec};
+use soroban_sdk::{contracterror, contractevent, contracttype, Address, BytesN, Map, Symbol, Vec};
 
 pub const BPS: i128 = 10_000;
 pub const YEAR: i128 = 31_536_000;
@@ -65,6 +65,7 @@ pub enum Error {
     UnknownWithdrawal = 31,
     BadParams = 32,
     StillUnhealthy = 33,
+    AlreadySettled = 34,
 }
 
 #[contracttype]
@@ -399,6 +400,32 @@ pub struct LotClosed {
     pub borrower: Address,
     pub shortfall: i128,
     pub reserve_cover: i128,
+}
+
+/// One inbound transfer settled: `paid` went to the draw, `returned` back to
+/// the sender.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InboundSettled {
+    #[topic]
+    pub from: Address,
+    pub from_muxed_id: Option<u64>,
+    pub tx: BytesN<32>,
+    pub event: u32,
+    pub draw_id: u64,
+    pub paid: i128,
+    pub returned: i128,
+}
+
+/// The asset's issuer took back part of a borrower's pledge or lot.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct IssuerClawback {
+    #[topic]
+    pub borrower: Address,
+    #[topic]
+    pub asset: Address,
+    pub amount: i128,
 }
 
 #[contractevent]

@@ -54,6 +54,10 @@ say(`drew 1,000 USDC, repay to ${s.draws[0].w.slice(0, 12)}...`);
 await refusal("OverCollateralLimit", line.takeBack(s.pledged));
 await line.repay(s.draws[0], payoff(s.draws[0], Number(nowSec())));
 await until("the desk attributed the transfer and closed the advance", (x) => x.draws.length === 0, 60);
+// the payoff covers five more minutes of interest: the desk sends the excess back
+const settled = (await line.history(from)).find((e) => e.name === "inbound_settled");
+assert(settled && BigInt(settled.data.returned) > 0n, "the excess came back");
+say(`${fmt(BigInt(settled.data.returned), 7)} USDC of excess came back`);
 
 await line.lend(200n * U);
 s = await line.state();

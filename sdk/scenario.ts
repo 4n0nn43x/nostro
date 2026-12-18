@@ -26,6 +26,7 @@ import {
   sacTransfer,
   section,
   server,
+  settleArgs,
   sleep,
   view,
 } from "./nostro.ts";
@@ -190,8 +191,8 @@ export async function runLifecycle(): Promise<{ facility: string; seconds: numbe
   const inbound = (await inboundTransfers(facId, startLedger - 2)).find((x) => x.drawId === draw1);
   if (!inbound) throw new Error("inbound transfer event not found");
   log("agent reads to_muxed_id from the USDC transfer event", undefined, `draw ${inbound.drawId}, ${fmt(inbound.amount, 4)} USDC`);
-  await call(fac, "apply_inbound", { draw_id: draw1, amount: inbound.amount }, "agent attributes the payment: draw 1 closed");
-  log("unallocated cash left", undefined, `${fmt(await view(fac, "unallocated"), 4)} USDC (overpayment, kept for the next draw)`);
+  const [paid, back]: [bigint, bigint] = await call(fac, "settle_inbound", settleArgs(inbound), "agent settles the payment: draw 1 closed, the excess goes back");
+  log("settlement", undefined, `${fmt(paid, 4)} USDC to draw 1, ${fmt(back, 4)} USDC back to the bank`);
 
   section("10. Business calendar: no new credit when the fund cannot be redeemed");
   const today = Number((now() - 18_000n) / 86_400n);
@@ -201,7 +202,22 @@ export async function runLifecycle(): Promise<{ facility: string; seconds: numbe
   proof.facts.holiday_gate = gate;
   await call(fac, "set_holidays", { days: [today], closed: false }, "operator reopens the market");
 
-  section("11. Default: the borrower misses a maturity");
+  section("11. Issuer controls keep working inside the facility");
+  await call(fundMgr, "freeze_holder", { holder: borrower.publicKey() }, "fund freezes the borrower");
+  const frozen = await view(fac, "position", { borrower: borrower.publicKey() });
+  log("borrowing limit while frozen", undefined, `${fmt(frozen.borrow_limit)} USDC: frozen shares no longer count`);
+  const cold = await refused(facAsBorrower, "draw", { borrower: borrower.publicKey(), amount: 100n * U, tenor: 86_400n, to: borrower.publicKey() });
+  log("draw refused", undefined, cold);
+  proof.facts.freeze_gate = cold;
+  await call(fundMgr, "approve_holder", { holder: borrower.publicKey() }, "fund lifts the freeze");
+  await call(fundMgr, "clawback_pledge", { lender: facId, borrower: borrower.publicKey(), amount: 100n * U }, "fund claws back 100 tMMF of the borrower's pledge through the facility");
+  const pledged = new Map((await view(fac, "borrower", { borrower: borrower.publicKey() })).collateral as Iterable<[string, bigint]>).get(tmmf) ?? 0n;
+  const held: bigint = await view(await client(tmmf, desk), "balance", { id: facId });
+  if (pledged !== held) throw new Error(`books ${pledged} and balance ${held} disagree`);
+  proof.facts.after_clawback = `pledged ${fmt(pledged, 4)} tMMF, facility holds ${fmt(held, 4)} tMMF`;
+  log("the facility's books follow the clawback", undefined, proof.facts.after_clawback);
+
+  section("12. Default: the borrower misses a maturity");
   const draw2: bigint = await call(facAsBorrower, "draw", { borrower: borrower.publicKey(), amount: 3_000n * U, tenor: 40n, to: payoutM }, "draw 3,000 USDC for 40 seconds");
   const d2 = await view(fac, "draw_info", { draw_id: draw2 });
   await waitUntil(d2.maturity, "draw 2 matures unpaid");
@@ -211,7 +227,7 @@ export async function runLifecycle(): Promise<{ facility: string; seconds: numbe
   const claim: bigint = await call(fac, "liquidate", { borrower: borrower.publicKey() }, "seize the pledged tMMF into a lot");
   log("lenders' claim on the lot", undefined, `${fmt(claim, 4)} USDC`);
 
-  section("12. Exit 1: Dutch auction to a holder the fund approved");
+  section("13. Exit 1: Dutch auction to a holder the fund approved");
   await sleep(15_000);
   const facAsLiq = await client(facId, liquidator, "facility");
   const q = await view(facAsLiq, "quote_buy", { borrower: borrower.publicKey(), asset: tmmf, amount: 1_200n * U });
@@ -219,7 +235,7 @@ export async function runLifecycle(): Promise<{ facility: string; seconds: numbe
   proof.facts.auction = `${fmt(bought.amount, 4)} tMMF for ${fmt(bought.cost, 4)} USDC at ${bought.discount_bps} bps discount`;
   log("auction fill", undefined, proof.facts.auction);
 
-  section("13. Exit 2: redemption at NAV with the fund's transfer agent");
+  section("14. Exit 2: redemption at NAV with the fund's transfer agent");
   const lot = await view(fac, "lot", { borrower: borrower.publicKey() });
   await waitUntil(lot.started + PARAMS.auction_duration, "auction window");
   const ticket: bigint = await call(fac, "redeem_collateral", { borrower: borrower.publicKey(), asset: tmmf, amount: 4_000n * U }, "facility redeems only what the debt still needs");
@@ -231,7 +247,7 @@ export async function runLifecycle(): Promise<{ facility: string; seconds: numbe
   log("lot after recovery", undefined, `debt ${fmt(lot2.debt, 4)}, surplus ${fmt(lot2.surplus, 4)} USDC`);
   await call(fac, "resolve", { borrower: borrower.publicKey() }, "resolve: unsold tMMF and surplus go back to the borrower");
 
-  section("14. Lender exit");
+  section("15. Lender exit");
   const price = await view(fac, "share_price");
   const out: bigint = await call(facAsLender, "withdraw", { lender: lender.publicKey(), shares: lenderShares }, "lender withdraws every share");
   log("lender result", undefined, `deposited 8,000.00, withdrew ${fmt(out, 7)} USDC, share price ${fmt(price, 7)}`);

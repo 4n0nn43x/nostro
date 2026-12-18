@@ -15,6 +15,10 @@
 //!   asset's own AUTH_REQUIRED flag enforces this) or redemption at NAV with
 //!   the fund's transfer agent;
 //! - a first-loss reserve funded by a share of interest.
+//!
+//! Issuer controls keep working per borrower inside the pooled balance: a
+//! borrower the issuer freezes stops borrowing against its shares, and the
+//! issuer can claw back one borrower's pledge with `issuer_clawback`.
 #![no_std]
 
 mod types;
@@ -23,7 +27,7 @@ pub use types::*;
 use soroban_sdk::{
     auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
     contract, contractclient, contractimpl, contracttype, panic_with_error,
-    token::TokenClient,
+    token::{StellarAssetClient, TokenClient},
     vec, Address, BytesN, ContractExecutable, Env, IntoVal, Map, MuxedAddress, Symbol, TryFromVal,
     Val, Vec,
 };
@@ -61,11 +65,18 @@ enum Key {
     Shares(Address),
     Queue(u64),
     Holiday(u32),
+    /// An inbound transfer already settled: its transaction hash and event index.
+    Settled(BytesN<32>, u32),
 }
 
 const DAY_LEDGERS: u32 = 17_280;
-const TTL_MIN: u32 = 30 * DAY_LEDGERS;
-const TTL_MAX: u32 = 120 * DAY_LEDGERS;
+// Rent is paid for the whole length of an extension, and testnet rent rose
+// steeply once its state passed the target size (a fresh 56 KB code entry
+// cost 429.5 XLM to extend to 120 days, the cap on one transaction's fee).
+// Entries in use are extended on access, by a month at most; an entry idle
+// for longer is archived and restored automatically when next used.
+const TTL_MIN: u32 = 15 * DAY_LEDGERS;
+const TTL_MAX: u32 = 30 * DAY_LEDGERS;
 
 #[contract]
 pub struct Facility;
@@ -439,15 +450,7 @@ impl Facility {
         if b.defaulted {
             fail(&e, Error::InDefault);
         }
-        let cur = b.collateral.get(asset.clone()).unwrap_or(0);
-        if cur < amount {
-            fail(&e, Error::NotEnoughCollateral);
-        }
-        if cur == amount {
-            b.collateral.remove(asset.clone());
-        } else {
-            b.collateral.set(asset.clone(), cur - amount);
-        }
+        b.collateral = less(&e, b.collateral, &asset, amount);
         if !b.draws.is_empty() {
             if b.call_deadline != 0 {
                 fail(&e, Error::MarginCallActive);
@@ -456,7 +459,7 @@ impl Facility {
             if overdue {
                 fail(&e, Error::Overdue);
             }
-            let (_, limit, _) = valuation(&e, &b, params(&e).max_price_age);
+            let (_, limit, _) = valuation(&e, &borrower, &b, params(&e).max_price_age);
             if debt > limit {
                 fail(&e, Error::OverCollateralLimit);
             }
@@ -496,7 +499,7 @@ impl Facility {
         if debt + amount > b.limit {
             fail(&e, Error::OverLimit);
         }
-        let (_, limit, _) = valuation(&e, &b, prm.max_price_age);
+        let (_, limit, _) = valuation(&e, &borrower, &b, prm.max_price_age);
         if debt + amount > limit {
             fail(&e, Error::OverCollateralLimit);
         }
@@ -556,25 +559,56 @@ impl Facility {
         pay
     }
 
-    /// Attribute cash that reached the contract without a call, typically a
-    /// transfer to the draw's W address (to_muxed_id = draw id), read from
-    /// the SAC transfer event. Only the settlement agent may attribute, and
-    /// only cash the pool does not already account for.
-    pub fn apply_inbound(e: Env, draw_id: u64, amount: i128) -> i128 {
+    /// Settle a transfer that reached the contract without a call: a payment
+    /// to a draw's W address, read from the cash token's transfer event
+    /// (to_muxed_id = draw id). `tx` and `event` name that transfer (its
+    /// transaction hash and event index) so it is settled once at most. The
+    /// draw takes what it is owed; the rest, or all of it when the draw is
+    /// already closed, goes back to `from`. Only the settlement agent, and
+    /// only from cash the pool does not account for. Returns (paid, returned).
+    pub fn settle_inbound(
+        e: Env,
+        tx: BytesN<32>,
+        event: u32,
+        draw_id: u64,
+        amount: i128,
+        from: MuxedAddress,
+    ) -> (i128, i128) {
         roles(&e).agent.require_auth();
         if amount <= 0 {
             fail(&e, Error::BadAmount);
+        }
+        let k = Key::Settled(tx.clone(), event);
+        if e.storage().persistent().has(&k) {
+            fail(&e, Error::AlreadySettled);
         }
         let mut p = load_pool(&e);
         if unallocated(&e, &p) < amount {
             fail(&e, Error::UnallocatedTooLow);
         }
-        let mut d = load_draw(&e, draw_id);
-        accrue_draw(&mut d, e.ledger().timestamp());
-        let pay = amount.min(d.principal + d.interest);
-        apply_payment(&e, &mut p, draw_id, &mut d, pay, true);
-        save_pool(&e, &p);
-        pay
+        pset(&e, &k, &true);
+        let mut paid = 0;
+        if let Some(mut d) = pget::<Draw>(&e, &Key::Draw(draw_id)) {
+            accrue_draw(&mut d, e.ledger().timestamp());
+            paid = amount.min(d.principal + d.interest);
+            apply_payment(&e, &mut p, draw_id, &mut d, paid, true);
+            save_pool(&e, &p);
+        }
+        let returned = amount - paid;
+        if returned > 0 {
+            cash_token(&e).transfer(&e.current_contract_address(), &from, &returned);
+        }
+        InboundSettled {
+            tx,
+            event,
+            draw_id,
+            paid,
+            returned,
+            from: from.address(),
+            from_muxed_id: from.id(),
+        }
+        .publish(&e);
+        (paid, returned)
     }
 
     /// Extend a draw before maturity: the borrower pays accrued interest (at
@@ -599,7 +633,7 @@ impl Facility {
         if overdue {
             fail(&e, Error::Overdue);
         }
-        let (_, limit, _) = valuation(&e, &b, prm.max_price_age);
+        let (_, limit, _) = valuation(&e, &borrower, &b, prm.max_price_age);
         if debt > limit {
             fail(&e, Error::OverCollateralLimit);
         }
@@ -645,22 +679,13 @@ impl Facility {
         let (debt, overdue) = borrower_debt(&e, &b);
         let mut liq = 0;
         if !overdue {
-            liq = valuation(&e, &b, prm.liq_price_age).2;
+            liq = valuation(&e, &borrower, &b, prm.liq_price_age).2;
             if debt <= liq {
                 fail(&e, Error::Healthy);
             }
         }
-        let deadline = e.ledger().timestamp() + prm.grace_period;
-        b.call_deadline = deadline;
+        let deadline = open_call(&e, &borrower, &mut b, debt, liq, overdue);
         save_borrower(&e, &borrower, &b);
-        MarginCalled {
-            borrower,
-            deadline,
-            debt,
-            liq_value: liq,
-            overdue,
-        }
-        .publish(&e);
         deadline
     }
 
@@ -675,7 +700,7 @@ impl Facility {
         if overdue {
             fail(&e, Error::Overdue);
         }
-        if debt > 0 && debt > valuation(&e, &b, params(&e).max_price_age).1 {
+        if debt > 0 && debt > valuation(&e, &borrower, &b, params(&e).max_price_age).1 {
             fail(&e, Error::StillUnhealthy);
         }
         b.call_deadline = 0;
@@ -699,7 +724,7 @@ impl Facility {
         }
         let prm = params(&e);
         let (debt, overdue) = borrower_debt(&e, &b);
-        if !overdue && debt <= valuation(&e, &b, prm.liq_price_age).2 {
+        if !overdue && debt <= valuation(&e, &borrower, &b, prm.liq_price_age).2 {
             fail(&e, Error::Healthy);
         }
         let mut p = load_pool(&e);
@@ -878,12 +903,26 @@ impl Facility {
             fail(&e, Error::LotNotExhausted);
         }
         let mut p = load_pool(&e);
+        let mut b = load_borrower(&e, &borrower);
         let me = e.current_contract_address();
         let (mut shortfall, mut cover) = (0i128, 0i128);
         if lot.debt == 0 {
             for (asset, amt) in lot.collateral.iter() {
-                if amt > 0 {
-                    TokenClient::new(&e, &asset).transfer(&me, &borrower, &amt);
+                if amt <= 0 {
+                    continue;
+                }
+                // A borrower the issuer froze cannot receive the shares: they
+                // stay pledged in its name, within reach of `issuer_clawback`.
+                let sent = TokenClient::new(&e, &asset).try_transfer(&me, &borrower, &amt);
+                if !matches!(sent, Ok(Ok(()))) {
+                    let cur = b.collateral.get(asset.clone()).unwrap_or(0);
+                    b.collateral.set(asset.clone(), cur + amt);
+                    CollateralMoved {
+                        borrower: borrower.clone(),
+                        asset,
+                        amount: amt,
+                    }
+                    .publish(&e);
                 }
             }
             if lot.surplus > 0 {
@@ -903,7 +942,6 @@ impl Facility {
             p.losses += shortfall - cover;
         }
         e.storage().persistent().remove(&Key::Lot(borrower.clone()));
-        let mut b = load_borrower(&e, &borrower);
         b.defaulted = false;
         save_borrower(&e, &borrower, &b);
         save_pool(&e, &p);
@@ -914,6 +952,45 @@ impl Facility {
         }
         .publish(&e);
         shortfall
+    }
+
+    // ================= issuer controls =================
+
+    /// Claw back `amount` of `asset` that `borrower` pledged, or that waits in
+    /// its seized lot. Only the asset's own admin may call: the issuer, or the
+    /// transfer agent its Stellar Asset Contract names. The borrower's pledge
+    /// and the facility's balance fall together, so the books never count a
+    /// share the issuer took back. A position the remaining collateral no
+    /// longer covers gets a margin call at once.
+    pub fn issuer_clawback(e: Env, asset: Address, borrower: Address, amount: i128) {
+        let sac = StellarAssetClient::new(&e, &asset);
+        sac.admin().require_auth();
+        if amount <= 0 {
+            fail(&e, Error::BadAmount);
+        }
+        let mut b = load_borrower(&e, &borrower);
+        if b.defaulted {
+            let mut lot = load_lot(&e, &borrower);
+            lot.collateral = less(&e, lot.collateral, &asset, amount);
+            pset(&e, &Key::Lot(borrower.clone()), &lot);
+        } else {
+            b.collateral = less(&e, b.collateral, &asset, amount);
+            if !b.draws.is_empty() && b.call_deadline == 0 {
+                let (debt, overdue) = borrower_debt(&e, &b);
+                let liq = valuation_soft(&e, &borrower, &b).2;
+                if overdue || debt > liq {
+                    open_call(&e, &borrower, &mut b, debt, liq, overdue);
+                }
+            }
+            save_borrower(&e, &borrower, &b);
+        }
+        sac.clawback(&e.current_contract_address(), &amount);
+        IssuerClawback {
+            borrower,
+            asset,
+            amount,
+        }
+        .publish(&e);
     }
 
     // ================= views =================
@@ -970,7 +1047,7 @@ impl Facility {
     pub fn position(e: Env, borrower: Address) -> Position {
         let b = load_borrower(&e, &borrower);
         let (debt, overdue) = borrower_debt(&e, &b);
-        let (value, limit, liq, fresh) = valuation_soft(&e, &b);
+        let (value, limit, liq, fresh) = valuation_soft(&e, &borrower, &b);
         Position {
             debt,
             collateral_value: value,
@@ -1304,10 +1381,55 @@ fn value_of(e: &Env, amount: i128, price: i128, decimals: u32) -> i128 {
     amount * price * pow10(cash_dec(e)) / pow10(price_dec(e) + decimals)
 }
 
+/// False when the asset's issuer froze `who` (Stellar Asset Contract
+/// `authorized`). A token without that notion never says no.
+fn issuer_allows(e: &Env, asset: &Address, who: &Address) -> bool {
+    !matches!(
+        StellarAssetClient::new(e, asset).try_authorized(who),
+        Ok(Ok(false))
+    )
+}
+
+/// `m` with `amount` of `asset` taken out. Fails if it holds less.
+fn less(e: &Env, mut m: Map<Address, i128>, asset: &Address, amount: i128) -> Map<Address, i128> {
+    let held = m.get(asset.clone()).unwrap_or(0);
+    if held < amount {
+        fail(e, Error::NotEnoughCollateral);
+    }
+    if held == amount {
+        m.remove(asset.clone());
+    } else {
+        m.set(asset.clone(), held - amount);
+    }
+    m
+}
+
+/// Open a margin call that ends after the grace period.
+fn open_call(
+    e: &Env,
+    who: &Address,
+    b: &mut Borrower,
+    debt: i128,
+    liq: i128,
+    overdue: bool,
+) -> u64 {
+    let deadline = e.ledger().timestamp() + params(e).grace_period;
+    b.call_deadline = deadline;
+    MarginCalled {
+        borrower: who.clone(),
+        deadline,
+        debt,
+        liq_value: liq,
+        overdue,
+    }
+    .publish(e);
+    deadline
+}
+
 /// (collateral value, borrow limit at LTV, liquidation value). Panics on a
-/// missing or stale price. Disabled assets count toward liquidation value
-/// only.
-fn valuation(e: &Env, b: &Borrower, max_age: u64) -> (i128, i128, i128) {
+/// missing or stale price. Disabled assets, and assets whose issuer froze the
+/// borrower, count toward liquidation value only.
+fn valuation(e: &Env, who: &Address, b: &Borrower, max_age: u64) -> (i128, i128, i128) {
     let (mut value, mut limit, mut liq) = (0i128, 0i128, 0i128);
     for (asset, amt) in b.collateral.iter() {
         if amt <= 0 {
@@ -1316,7 +1438,7 @@ fn valuation(e: &Env, b: &Borrower, max_age: u64) -> (i128, i128, i128) {
         let cfg: CollateralCfg = pget(e, &Key::Collateral(asset.clone())).unwrap();
         let v = value_of(e, amt, price_of(e, &asset, max_age), cfg.decimals);
         value += v;
-        if cfg.enabled {
+        if cfg.enabled && issuer_allows(e, &asset, who) {
             limit += v * cfg.ltv_bps as i128 / BPS;
         }
         liq += v * cfg.liq_bps as i128 / BPS;
@@ -1326,7 +1448,7 @@ fn valuation(e: &Env, b: &Borrower, max_age: u64) -> (i128, i128, i128) {
 
 /// Like `valuation` but never panics: uses the last price whatever its age
 /// and reports whether every price was fresh.
-fn valuation_soft(e: &Env, b: &Borrower) -> (i128, i128, i128, bool) {
+fn valuation_soft(e: &Env, who: &Address, b: &Borrower) -> (i128, i128, i128, bool) {
     let max_age = params(e).max_price_age;
     let now = e.ledger().timestamp();
     let (mut value, mut limit, mut liq, mut fresh) = (0i128, 0i128, 0i128, true);
@@ -1341,7 +1463,7 @@ fn valuation_soft(e: &Env, b: &Borrower) -> (i128, i128, i128, bool) {
                 fresh &= now <= p.timestamp + max_age;
                 let v = value_of(e, amt, p.price, cfg.decimals);
                 value += v;
-                if cfg.enabled {
+                if cfg.enabled && issuer_allows(e, &asset, who) {
                     limit += v * cfg.ltv_bps as i128 / BPS;
                 }
                 liq += v * cfg.liq_bps as i128 / BPS;

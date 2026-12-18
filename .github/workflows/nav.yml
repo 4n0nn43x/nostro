@@ -1,0 +1,25 @@
+name: nav
+# Backup NAV publisher and health check of the live facilities: see scripts/nav.ts.
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: nav
+  cancel-in-progress: false
+jobs:
+  nav:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run nav
+        env:
+          NOSTRO_NAV_SECRET: ${{ secrets.NOSTRO_NAV_SECRET }}

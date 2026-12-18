@@ -17,8 +17,9 @@ export const recorded: Run = {
 /** `starts` is the first step of each chapter in sdk/scenario.ts. */
 export const CHAPTERS = [
   { title: "Set up the parties and contracts", text: "Seven fresh accounts, USDC bought on the Stellar DEX, a fund share with issuer controls and three contracts", starts: /^/ },
-  { title: "Advance a payout and get repaid", text: "2,500 USDC goes straight to the payout partner, then the settlement bank repays with a plain transfer", starts: /^borrower pledges/ },
+  { title: "Advance a payout and get repaid", text: "2,500 USDC goes straight to the payout partner, then the settlement bank repays with a plain transfer and gets its overpayment back", starts: /^borrower pledges/ },
   { title: "Refuse new credit on a fund holiday", text: "The fund cannot redeem shares that day, so the facility refuses to lend against them", starts: /^operator marks/ },
+  { title: "Keep the fund in control", text: "The fund freezes the borrower and its shares stop counting toward credit; then it claws back part of the pledge, and the facility's books follow", starts: /^fund freezes/ },
   { title: "Miss a maturity", text: "Anyone can open a margin call, and the shares are seized only after the cure window", starts: /^draw 3,000/ },
   { title: "Auction shares to an approved holder", text: "The price falls with time, and the share itself rejects any buyer the fund has not approved", starts: /^liquidator buys/ },
   { title: "Redeem the rest at NAV", text: "The fund buys back only what the debt still needs, and unsold shares return to the borrower", starts: /auction window$|^facility redeems/ },

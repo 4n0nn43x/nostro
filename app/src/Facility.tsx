@@ -41,6 +41,8 @@ const EVENT_LABEL: Record<string, string> = {
   redemption_requested: "Redemption requested",
   recovered: "Recovery",
   lot_closed: "Default closed",
+  inbound_settled: "Transfer settled",
+  issuer_clawback: "Issuer clawback",
   paused_set: "Pause switch",
 };
 
@@ -68,6 +70,10 @@ function eventDetail(name: string, d: any): string {
       return `${m(d.amount)} tMMF for ${m(d.cost)} USDC`;
     case "liquidated":
       return `${m(d.claim)} USDC owed to lenders`;
+    case "inbound_settled":
+      return BigInt(d.returned) > 0n ? `${m(d.paid)} USDC to draw ${d.draw_id}, ${m(d.returned)} USDC back to the sender` : `${m(d.paid)} USDC to draw ${d.draw_id}`;
+    case "issuer_clawback":
+      return `${m(d.amount ?? d)} tMMF taken back by the fund`;
     case "margin_called":
       return d.overdue ? "a draw is overdue" : `debt ${m(d.debt)} above ${m(d.liq_value)} USDC`;
     default:

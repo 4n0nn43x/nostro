@@ -12,6 +12,7 @@ import {
   MuxedAccount,
   Networks,
   Operation,
+  SorobanDataBuilder,
   StrKey,
   TransactionBuilder,
   contract,
@@ -163,6 +164,31 @@ export async function hostFn(kp: Signer, op: xdr.Operation, label: string, quiet
   return out;
 }
 
+/**
+ * Extend the instances and code of `ids` to `toDays` once any has fewer than
+ * `minDays` left. The contracts extend themselves when under 15 days, so an
+ * operator calling this keeps that rent out of users' transactions.
+ */
+export async function keepAlive(kp: Signer, ids: string[], minDays = 25, toDays = 30) {
+  const DAY = 17_280;
+  const instances = ids.map((id) => new Contract(id).getFootprint());
+  const wasm = await Promise.all(ids.map((id) => retry(() => server.getContractWasmByContractId(id))));
+  const hashes = [...new Set(wasm.map((w) => Buffer.from(hash(Buffer.from(w))).toString("hex")))];
+  const codes = hashes.map((h) => xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: Buffer.from(h, "hex") })));
+  const live = await retry(() => server.getLedgerEntries(...instances, ...codes));
+  const low = live.entries.filter((e) => (e.liveUntilLedgerSeq ?? 0) - live.latestLedger < minDays * DAY).map((e) => e.key);
+  if (!low.length) return 0;
+  const acc = await retry(() => server.getAccount(kp.publicKey()));
+  const tx = new TransactionBuilder(acc, { fee: BASE_FEE, networkPassphrase: NET.passphrase })
+    .setSorobanData(new SorobanDataBuilder().setReadOnly(low).build())
+    .addOperation(Operation.extendFootprintTtl({ extendTo: toDays * DAY }))
+    .setTimeout(120)
+    .build();
+  const out = await send(await sign(await server.prepareTransaction(tx), kp), "extend TTL");
+  log(`extend ${low.length} contract entries to ${toDays} days`, out.hash, undefined, out.ms);
+  return low.length;
+}
+
 // --------------------------------------------------------------- contracts
 
 // Clients are built from the contract spec at runtime, so methods are untyped here.
@@ -242,7 +268,7 @@ export const FACILITY_ERRORS = [
   "UnknownDraw", "NotOwner", "MarginCallActive", "Overdue", "InDefault", "Healthy", "NoMarginCall",
   "GracePeriod", "NoLot", "NotEnoughCollateral", "SlippageExceeded", "AuctionRunning", "NoRedemptionDesk",
   "UnknownTicket", "LotNotExhausted", "UnallocatedTooLow", "TooManyDraws", "InsufficientShares",
-  "UnknownWithdrawal", "BadParams", "StillUnhealthy",
+  "UnknownWithdrawal", "BadParams", "StillUnhealthy", "AlreadySettled",
 ];
 
 /** Name of the facility error in a failed simulation, if any. */
@@ -353,6 +379,20 @@ export function muxedContract(c: string, id: bigint) {
 
 // ---------------------------------------------------------- mainnet NAV
 
+/**
+ * Copy the live USDY NAV from RedStone (mainnet) into a testnet oracle, as the
+ * price of `tmmf`, when the oracle's last price is older than `maxAge` seconds
+ * or, with `onChange`, as soon as RedStone moves. Returns the decoded result
+ * of the publication, or null when nothing was due.
+ */
+export async function mirrorNav(oracle: Ctr, publisher: string, tmmf: string, maxAge: bigint, onChange: boolean, note = "") {
+  const asset = { tag: "Stellar", values: [tmmf] };
+  const [nav, last] = await Promise.all([redstoneUsdy(), view(oracle, "lastprice", { asset })]);
+  const stale = !last || nowSec() - BigInt(last.timestamp) > maxAge;
+  if (!stale && !(onChange && last.price !== nav.price)) return null;
+  return call(oracle, "set_price", { publisher, asset, price: nav.price, timestamp: nowSec() - 5n }, "NAV published", `${Number(nav.price) / 1e8} from RedStone USDY${note}`);
+}
+
 /** Live USDY NAV from RedStone's SEP-40 contract on Stellar mainnet. */
 export async function redstoneUsdy(rpcUrl = MAINNET.rpcUrl): Promise<{ price: bigint; timestamp: bigint }> {
   const mainnet = new rpc.Server(rpcUrl);
@@ -382,7 +422,8 @@ export async function scanEvents(filters: EventFilter, startLedger: number) {
   return out;
 }
 
-export type Inbound = { drawId: bigint; amount: bigint; txHash: string; ledger: number; id: string };
+/** A USDC transfer to a draw's W address. `event` is its index in the RPC event id. */
+export type Inbound = { drawId: bigint; amount: bigint; from: string; txHash: string; event: number; ledger: number; id: string };
 
 /**
  * USDC transfers to `facility` that carry a muxed id: the settlement agent's
@@ -396,11 +437,15 @@ export async function inboundTransfers(facility: string, startLedger: number): P
   for (const ev of events) {
     const v = scValToNative(ev.value);
     if (v && typeof v === "object" && v.to_muxed_id !== undefined) {
-      out.push({ drawId: BigInt(v.to_muxed_id), amount: BigInt(v.amount), txHash: ev.txHash, ledger: ev.ledger, id: ev.id });
+      const from = String(scValToNative(ev.topic[1]));
+      out.push({ drawId: BigInt(v.to_muxed_id), amount: BigInt(v.amount), from, txHash: ev.txHash, event: Number(ev.id.split("-")[1]), ledger: ev.ledger, id: ev.id });
     }
   }
   return out;
 }
+
+/** Arguments of `settle_inbound` for one transfer: the draw takes its debt, the rest goes back to the sender. */
+export const settleArgs = (t: Inbound) => ({ tx: Buffer.from(t.txHash, "hex"), event: t.event, draw_id: t.drawId, amount: t.amount, from: t.from });
 
 export type FacilityEvent = { name: string; topics: unknown[]; data: any; txHash: string; ledger: number; at: string };
 

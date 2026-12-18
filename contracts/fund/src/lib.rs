@@ -4,7 +4,8 @@
 //! AUTH_REVOCABLE and AUTH_CLAWBACK_ENABLED. The issuer hands the admin role
 //! of the asset's Stellar Asset Contract (SAC) to this contract, which then:
 //! - onboards investors (`approve_holder` -> SAC `set_authorized`),
-//! - freezes or claws back holdings on the manager's order,
+//! - freezes or claws back holdings on the manager's order, including shares
+//!   a holder pledged to a lending contract (`clawback_pledge`),
 //! - sells shares at NAV for the cash token (`subscribe`),
 //! - buys them back at NAV after a settlement delay (`request_redeem`, `claim`).
 //!
@@ -13,17 +14,31 @@
 #![no_std]
 
 use soroban_sdk::{
-    contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error,
+    auth::{ContractContext, InvokerContractAuthEntry, SubContractInvocation},
+    contract, contractclient, contracterror, contractevent, contractimpl, contracttype,
+    panic_with_error,
     token::{StellarAssetClient, TokenClient},
-    Address, BytesN, ContractExecutable, Env,
+    vec, Address, BytesN, ContractExecutable, Env, IntoVal, Symbol,
 };
+
+/// A lending contract that holds pledged shares and books them per borrower
+/// (the Nostro facility).
+#[contractclient(name = "PledgeHolderClient")]
+pub trait PledgeHolder {
+    fn issuer_clawback(e: Env, asset: Address, borrower: Address, amount: i128);
+}
 
 pub const NAV_DECIMALS: u32 = 8;
 pub const NAV_SCALE: i128 = 100_000_000;
 
 const DAY_LEDGERS: u32 = 17_280;
-const TTL_MIN: u32 = 30 * DAY_LEDGERS;
-const TTL_MAX: u32 = 120 * DAY_LEDGERS;
+// Rent is paid for the whole length of an extension, and testnet rent rose
+// steeply once its state passed the target size (a fresh 56 KB code entry
+// cost 429.5 XLM to extend to 120 days, the cap on one transaction's fee).
+// Entries in use are extended on access, by a month at most; an entry idle
+// for longer is archived and restored automatically when next used.
+const TTL_MIN: u32 = 15 * DAY_LEDGERS;
+const TTL_MAX: u32 = 30 * DAY_LEDGERS;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -168,6 +183,32 @@ impl TreasuryFund {
     pub fn clawback(e: Env, holder: Address, amount: i128) {
         manager(&e).require_auth();
         sac(&e).clawback(&holder, &amount);
+    }
+
+    /// Claw back `amount` shares that `borrower` pledged to the lending
+    /// contract `lender`, which takes them off that borrower's books in the
+    /// same call. Clawing back from `lender` directly would leave its books
+    /// counting shares it no longer holds.
+    pub fn clawback_pledge(e: Env, lender: Address, borrower: Address, amount: i128) {
+        manager(&e).require_auth();
+        if amount <= 0 {
+            panic_with_error!(&e, Error::BadAmount);
+        }
+        // The lender calls the asset's clawback, which needs this contract's
+        // authorization as the asset admin: grant it for that call only.
+        let shares = shares_addr(&e);
+        e.authorize_as_current_contract(vec![
+            &e,
+            InvokerContractAuthEntry::Contract(SubContractInvocation {
+                context: ContractContext {
+                    contract: shares.clone(),
+                    fn_name: Symbol::new(&e, "clawback"),
+                    args: vec![&e, lender.into_val(&e), amount.into_val(&e)],
+                },
+                sub_invocations: vec![&e],
+            }),
+        ]);
+        PledgeHolderClient::new(&e, &lender).issuer_clawback(&shares, &borrower, &amount);
     }
 
     pub fn is_holder(e: Env, holder: Address) -> bool {

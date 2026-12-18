@@ -1,5 +1,7 @@
 //! Random operation sequences against the full stack (facility, fund, oracle,
-//! SAC tokens). After every step the pool's accounting identities must hold.
+//! SAC tokens), issuer freezes and clawbacks included. After every step the
+//! pool's accounting identities must hold, and the fund shares the facility
+//! holds must match what its books say is pledged or seized.
 use super::*;
 use proptest::prelude::*;
 use std::vec;
@@ -26,6 +28,8 @@ enum Op {
     Redeem,
     Claim,
     Resolve,
+    Clawback(u32),
+    Freeze(bool),
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -49,6 +53,8 @@ fn op() -> impl Strategy<Value = Op> {
         Just(Op::Redeem),
         Just(Op::Claim),
         Just(Op::Resolve),
+        (1u32..50_000).prop_map(Op::Clawback),
+        any::<bool>().prop_map(Op::Freeze),
     ]
 }
 
@@ -113,7 +119,10 @@ fn run(ops: StdVec<Op>) {
                 let amt = a as i128 * U;
                 if t.usdc_t.balance(&t.borrower) >= amt {
                     t.usdc_t.transfer(&t.borrower, &w, &amt);
-                    let _ = t.fac.try_apply_inbound(&id, &amt);
+                    // a draw already closed, or never opened, sends it all back
+                    let tx = BytesN::from_array(&t.e, &[(n % 256) as u8; 32]);
+                    let from = MuxedAddress::from(t.borrower.clone());
+                    let _ = t.fac.try_settle_inbound(&tx, &(n as u32), &id, &amt, &from);
                 }
             }
             Op::Roll(i, d) => {
@@ -152,6 +161,18 @@ fn run(ops: StdVec<Op>) {
             }
             Op::Resolve => {
                 let _ = t.fac.try_resolve(&t.borrower);
+            }
+            Op::Clawback(a) => {
+                let _ = t
+                    .fund
+                    .try_clawback_pledge(&t.fac_id, &t.borrower, &(a as i128 * U));
+            }
+            Op::Freeze(frozen) => {
+                if frozen {
+                    t.fund.freeze_holder(&t.borrower);
+                } else {
+                    t.fund.approve_holder(&t.borrower);
+                }
             }
         }
 
