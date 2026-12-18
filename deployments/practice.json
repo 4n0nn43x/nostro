@@ -162,5 +162,42 @@
       "at": "2026-12-17T20:08:42.610Z",
       "ms": 6579
     }
+  ],
+  "upgrades": [
+    {
+      "at": "2026-12-18T09:21:21.625Z",
+      "wasm": {
+        "facility": "794e34671c060f7fecc930f62c4469182388879430716f032f16e00eb891bc9f",
+        "fund": "063ba54adac872b99cdbe56f34c19691afbbc0b59425e48d615bdcda5748ffb1"
+      },
+      "steps": [
+        {
+          "step": "nostro_facility.wasm already on testnet",
+          "note": "794e34671c060f7f",
+          "at": "2026-12-18T09:21:11.681Z"
+        },
+        {
+          "step": "upgrade facility",
+          "hash": "7932eeee6f0045959a42a7f40606efe18df35cf3a18440ae40820d82ec23eb72",
+          "url": "https://stellar.expert/explorer/testnet/tx/7932eeee6f0045959a42a7f40606efe18df35cf3a18440ae40820d82ec23eb72",
+          "note": "8012423d6fa7eb1c -> 794e34671c060f7f",
+          "at": "2026-12-18T09:21:16.634Z",
+          "ms": 3599
+        },
+        {
+          "step": "nostro_fund.wasm already on testnet",
+          "note": "063ba54adac872b9",
+          "at": "2026-12-18T09:21:16.917Z"
+        },
+        {
+          "step": "upgrade fund",
+          "hash": "83bed0dc08b736e134ebe9176760cdf0da397172aacfaa1c6918f6e37c87a9ce",
+          "url": "https://stellar.expert/explorer/testnet/tx/83bed0dc08b736e134ebe9176760cdf0da397172aacfaa1c6918f6e37c87a9ce",
+          "note": "b06728772ca30990 -> 063ba54adac872b9",
+          "at": "2026-12-18T09:21:21.625Z",
+          "ms": 3590
+        }
+      ]
+    }
   ]
 }
