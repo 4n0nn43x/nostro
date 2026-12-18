@@ -61,8 +61,11 @@ sequenceDiagram
 2. **Pledge** fund shares and your credit limit appears.
 3. **Draw** USDC to the payout partner's M address, or to any address of yours. Ask for 10,000 and the contract refuses.
 4. **Repay** by sending USDC to the advance's own W address, from the page or from any wallet. The desk reads the loan number from the transfer, closes the advance and sends any excess back.
-5. Or choose a 1-minute advance and let it run out: margin call, seizure, auction, redemption at NAV, and the shares the debt did not need come back to you. About 4 minutes.
-6. **Lend** USDC to the pool and withdraw it.
+5. **Play the fund issuer.** Ask the fund's transfer agent to freeze your account: your borrowing limit drops to zero while your shares still secure the debt, and the contract refuses new advances. Lift the freeze, then have the fund claw back 100 tMMF of your pledge: the facility takes them off your books in the same transaction. Each request is a 0.1 XLM payment with a memo, answered in about 10 seconds.
+6. Or choose a 1-minute advance and let it run out: margin call, seizure, auction, redemption at NAV, and the shares the debt did not need come back to you. About 4 minutes.
+7. **Lend** USDC to the pool and withdraw it.
+
+Next to your line, a panel shows what the contract checks before it lends, read from the chain every few seconds: the fund's NAV and its age, whether the fund redeems today, whether the fund approves your account, how far the NAV can fall before a margin call, and the pool's free cash.
 
 These lines live on the [practice facility](https://stellar.expert/explorer/testnet/contract/CDZBWEE4LWQLHTIIKKNELJO7QJG4MW3CPKTCIHPOA7D3BOCPPZCCDDVH): the same contracts as the live one, open every day, with advances of 1 to 10 minutes and a 1-minute margin call ([`deployments/practice.json`](deployments/practice.json)).
 
@@ -81,10 +84,11 @@ The script needs only Node and internet access. It funds 7 fresh accounts with f
 
 | Check | Command | Expected |
 |---|---|---|
+| What runs on testnet is this repository, no key needed | `npm run verify` | "all 22 checks passed": the code of all 9 deployed contracts equals [`artifacts/`](artifacts), the fund share is a regulated asset whose admin is the fund contract, each live facility holds the cash its books owe with a fresh NAV, and every transaction in [`proofs/`](proofs) and [`deployments/`](deployments) is on the ledger and succeeded |
 | Contract tests | `cargo test --workspace` | 47 passed (facility 37 with the property test, fund 5, oracle 5) |
-| Build the wasm | `make wasm` (Stellar CLI 30) | facility 56 KB, fund 12 KB, oracle 7 KB |
+| Build the wasm | `make wasm` (Stellar CLI 30.0.1, Rust 1.99.1) | facility 56 KB, fund 12 KB, oracle 7 KB, byte for byte the files in `artifacts/` (CI rebuilds them on every push) |
 | End to end on testnet | `npm run demo` | "Done in about 360 s, 39 transactions" |
-| A visitor's credit line, against the hosted desk | `npm run line` | "all checks passed" in about 5 minutes: 5 refusals, a W-address repayment, a default recovered |
+| A visitor's credit line, against the hosted desk | `npm run line` | "all checks passed" in about 6 minutes: 7 refusals, a W-address repayment, a freeze and a clawback by the fund, a default recovered |
 | Fees and timings of a run | `npm run measure` | table in [`docs/measurements.md`](docs/measurements.md) |
 
 Testnet runs to read without running anything: [`proofs/testnet-run.json`](proofs/testnet-run.json) (lifecycle) and [`deployments/testnet.json`](deployments/testnet.json) (live facility, with its deployment transactions).
@@ -98,10 +102,10 @@ Testnet runs to read without running anything: [`proofs/testnet-run.json`](proof
 | Issuer freeze and clawback per borrower, on a pooled SAC balance | [`contracts/facility/src/lib.rs:965`](contracts/facility/src/lib.rs#L965), [`:967`](contracts/facility/src/lib.rs#L967), [`:987`](contracts/facility/src/lib.rs#L987), [`:1388`](contracts/facility/src/lib.rs#L1388) | The facility reads the asset's `authorized` flag for each borrower and lets only the asset's admin claw back one borrower's pledge, so the issuer keeps its controls without freezing the facility |
 | Issuer approval as the liquidation whitelist | [`contracts/facility/src/lib.rs:787`](contracts/facility/src/lib.rs#L787) | The auction sends shares with a plain SAC transfer; the asset refuses any buyer the fund did not approve |
 | `MuxedAddress` payouts (CAP-84) | [`contracts/facility/src/lib.rs:480`](contracts/facility/src/lib.rs#L480), [`:537`](contracts/facility/src/lib.rs#L537) | Draws land in the payout partner's sub-account |
-| Muxed contract W addresses and `to_muxed_id` events | [`sdk/nostro.ts:347`](sdk/nostro.ts#L347), [`sdk/nostro.ts:413`](sdk/nostro.ts#L413), [`sdk/line.ts:189`](sdk/line.ts#L189), [`contracts/facility/src/lib.rs:569`](contracts/facility/src/lib.rs#L569) | Each draw has its own repayment address that any bank or wallet can pay |
-| Unified asset events (CAP-67): a classic payment emits a `transfer` event that carries its memo | [`sdk/line.ts:90`](sdk/line.ts#L90), [`sdk/line.ts:218`](sdk/line.ts#L218), [`scripts/keeper.ts:149`](scripts/keeper.ts#L149) | A company applies for credit by paying the desk with a memo; the desk answers from the ledger, with no server in between |
+| Muxed contract W addresses and `to_muxed_id` events | [`sdk/nostro.ts:373`](sdk/nostro.ts#L373), [`sdk/nostro.ts:439`](sdk/nostro.ts#L439), [`sdk/line.ts:227`](sdk/line.ts#L227), [`contracts/facility/src/lib.rs:569`](contracts/facility/src/lib.rs#L569) | Each draw has its own repayment address that any bank or wallet can pay |
+| Unified asset events (CAP-67): a classic payment emits a `transfer` event that carries its memo | [`sdk/line.ts:107`](sdk/line.ts#L107), [`sdk/line.ts:258`](sdk/line.ts#L258), [`scripts/keeper.ts:176`](scripts/keeper.ts#L176) | A company applies for credit by paying the desk with a memo; the desk answers from the ledger, with no server in between |
 | SEP-40 oracle interface, RedStone layout | [`contracts/oracle/src/lib.rs:108`](contracts/oracle/src/lib.rs#L108), [`contracts/facility/src/lib.rs:37`](contracts/facility/src/lib.rs#L37) | The facility reads RedStone on mainnet without a code change |
-| RedStone on mainnet (USDY NAV) | [`sdk/nostro.ts:371`](sdk/nostro.ts#L371) | The testnet NAV mirrors the live USDY price |
+| RedStone on mainnet (USDY NAV) | [`sdk/nostro.ts:397`](sdk/nostro.ts#L397) | The testnet NAV mirrors the live USDY price |
 | `authorize_as_current_contract` | [`contracts/facility/src/lib.rs:833`](contracts/facility/src/lib.rs#L833), [`contracts/fund/src/lib.rs:200`](contracts/fund/src/lib.rs#L200) | The facility pre-authorizes the fund burning its seized shares during redemption; the fund pre-authorizes the asset's clawback of a pledge inside the facility |
 | Constructors, `#[contractevent]`, TTL extension | [`contracts/facility/src/lib.rs:87`](contracts/facility/src/lib.rs#L87), [`types.rs`](contracts/facility/src/types.rs), [`lib.rs:1143`](contracts/facility/src/lib.rs#L1143) | One-transaction deployment, indexable events, state that does not expire |
 | Upgrades through `update_current_contract` | [`contracts/facility/src/lib.rs:240`](contracts/facility/src/lib.rs#L240) | Admin-controlled code upgrades |
@@ -126,7 +130,7 @@ On testnet, the fund share tMMF is issued by Nostro's fund contract and priced a
 | [`contracts/fund`](contracts/fund) | Fund transfer agent: holder registry, NAV, subscribe, redeem with settlement delay |
 | [`contracts/oracle`](contracts/oracle) | SEP-40 NAV oracle with publisher allow-list and bounded history |
 | [`sdk`](sdk) | TypeScript toolkit, lifecycle scenario and visitor credit line, shared by the CLI and the browser |
-| [`scripts`](scripts) | `demo`, `line`, `deploy`, `keeper`, `nav` (backup NAV publisher and health check), `upgrade`, `measure` |
+| [`scripts`](scripts) | `demo`, `line`, `verify`, `deploy`, `keeper`, `nav` (backup NAV publisher and health check), `upgrade`, `measure` |
 | [`app`](app) | Web app: your own credit line, priced example, in-browser run with receipts, live facility |
 | [`docs/architecture.md`](docs/architecture.md) | Accounting, risk parameters, default path, roles |
 | [`AGENTS.md`](AGENTS.md) | Setup and commands for coding agents and judges |

@@ -111,6 +111,20 @@ main > section + section { border-top: 2px solid var(--ink); padding: 32px 0 96p
 .stages .next strong, .stages .next span { color: var(--muted); }
 .desk { margin-top: 24px; align-items: start; }
 .standing { position: sticky; top: 24px; }
+@media (max-height: 940px) { .standing { position: static; } }
+.guards { margin-top: 32px; }
+.guards h3 { font-size: 16px; line-height: 24px; margin-bottom: 4px; }
+.guards li { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); }
+.guards li:last-child { border-bottom: 1px solid var(--line); }
+.guards li svg { flex: none; margin-top: 4px; }
+.guards li > span { display: grid; gap: 2px; }
+.guards li span span { font-size: 14px; line-height: 20px; color: var(--ink-2); text-wrap: pretty; }
+.guards .ok svg { color: var(--ok); }
+.guards .bad svg, .guards .bad strong { color: var(--bad); }
+.guards .caption { margin-top: 12px; }
+.stages.small { margin-top: 16px; }
+.stages.small li { padding: 10px 0; }
+.stages.small .chapter-title strong { font-size: 15px; line-height: 22px; }
 .headline { font-size: 24px; line-height: 30px; min-height: 60px; font-weight: 500; text-wrap: balance; font-variant-numeric: tabular-nums; }
 .standing .ledger { margin-top: 24px; }
 .act { padding: 20px 0; border-top: 1px solid var(--line); }

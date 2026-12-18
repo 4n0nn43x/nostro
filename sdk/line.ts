@@ -32,6 +32,17 @@ export type Deployment = {
 /** An application is a payment of 1 XLM to the desk with this memo. The fee pays the desk's transactions. */
 export const APPLY_MEMO = "credit line";
 const APPLY_FEE = "1";
+/**
+ * What a visitor can ask the fund's transfer agent to do to its own account,
+ * as the issuer would: a payment of 0.1 XLM to the desk with one of these
+ * memos. The agent signs the fund's own call, so the contracts stay the real
+ * ones: only the request travels as a payment.
+ */
+export const ISSUER_MEMO = { freeze: "issuer freeze", unfreeze: "issuer unfreeze", clawback: "issuer clawback" } as const;
+export type IssuerAct = keyof typeof ISSUER_MEMO;
+const REQUEST_FEE = "0.1";
+/** Shares one clawback request takes back, or what is pledged when less. */
+export const CLAWBACK = 100n * U;
 const SWAP_XLM = "2500";
 /** Cash moved into the fund when the line opens, so the visitor has shares to pledge. */
 const TREASURY = 3_000n * U;
@@ -57,8 +68,14 @@ export type LineState = {
   lent: bigint;
   free: bigint;
   nav: bigint;
+  /** When the NAV was struck, in seconds. */
+  navAt: number;
+  /** Frozen by the fund: its SAC no longer authorizes this account. */
+  frozen: boolean;
+  marketOpen: boolean;
+  paused: boolean;
 };
-export type Terms = { ltvBps: number; liqBps: number; maxTenor: number; grace: number; auction: number };
+export type Terms = { ltvBps: number; liqBps: number; maxTenor: number; grace: number; auction: number; maxPriceAge: number };
 
 const B = (v: unknown) => BigInt(v as bigint);
 
@@ -97,6 +114,20 @@ export class Line {
     return submit(this.by, first ? [...setup, pay] : [pay], "application", APPLY_MEMO);
   }
 
+  /** Ask the fund's transfer agent to freeze this account, lift the freeze or claw back pledged shares. */
+  askIssuer(act: IssuerAct) {
+    return submit(this.by, [Operation.payment({ destination: this.dep.accounts.desk, asset: Asset.native(), amount: REQUEST_FEE })], `issuer ${act}`, ISSUER_MEMO[act]);
+  }
+
+  /** Wait until `done` holds for the line's state. */
+  async until(done: (s: LineState) => boolean, timeoutMs = 90_000): Promise<LineState> {
+    for (const end = Date.now() + timeoutMs; Date.now() < end; await sleep(2_000)) {
+      const s = await this.state().catch(() => null);
+      if (s && done(s)) return s;
+    }
+    throw new Error("the fund's transfer agent did not answer in time");
+  }
+
   /** Wait until the desk has approved this account. */
   async approved(timeoutMs = 90_000) {
     const { read } = await this.ctr;
@@ -129,19 +160,22 @@ export class Line {
   async terms(): Promise<Terms> {
     const { read } = await this.ctr;
     const [p, c] = await Promise.all([view(read, "params"), view(read, "collateral_cfg", { asset: this.dep.contracts.tmmf })]);
-    return { ltvBps: c.ltv_bps, liqBps: c.liq_bps, maxTenor: Number(p.max_tenor), grace: Number(p.grace_period), auction: Number(p.auction_duration) };
+    return { ltvBps: c.ltv_bps, liqBps: c.liq_bps, maxTenor: Number(p.max_tenor), grace: Number(p.grace_period), auction: Number(p.auction_duration), maxPriceAge: Number(p.max_price_age) };
   }
 
   async state(): Promise<LineState> {
-    const { read, oracle } = await this.ctr;
+    const { read, oracle, fund } = await this.ctr;
     const { tmmf, facility } = this.dep.contracts;
     const me = { borrower: this.address };
-    const [bal, b, free, poolShares, nav] = await Promise.all([
+    const [bal, b, free, poolShares, nav, holder, marketOpen, paused] = await Promise.all([
       this.balances(),
       view(read, "borrower", me),
       view(read, "free_liquidity"),
       view(read, "shares_of", { lender: this.address }),
       view(oracle, "lastprice", { asset: { tag: "Stellar", values: [tmmf] } }),
+      view(fund, "is_holder", { holder: this.address }).catch(() => true),
+      view(read, "market_open"),
+      view(read, "paused"),
     ]);
     const [p, lot, lent, draws] = await Promise.all([
       b && view(read, "position", me),
@@ -171,6 +205,10 @@ export class Line {
       lent: B(lent),
       free: B(free),
       nav: B(nav?.price ?? 0),
+      navAt: Number(nav?.timestamp ?? 0),
+      frozen: b ? !holder : false,
+      marketOpen: Boolean(marketOpen),
+      paused: Boolean(paused),
     };
   }
 
@@ -196,13 +234,13 @@ export class Line {
     return invoke((await this.ctr).fac, "withdraw", { lender: this.address, shares }, "withdraw");
   }
 
-  /** Everything the facility recorded about this account since `from`, newest first. */
+  /** Everything the facility and the fund recorded about this account since `from`, newest first. */
   async history(from: number): Promise<FacilityEvent[]> {
     const me = new Address(this.address).toScVal().toXDR("base64");
     const latest = (await server.getLatestLedger()).sequence;
     const { events } = await server.getEvents({
       startLedger: Math.max(from, latest - 9_000),
-      filters: [{ type: "contract", contractIds: [this.dep.contracts.facility], topics: [["*", me], ["*", me, "*"]] }],
+      filters: [{ type: "contract", contractIds: [this.dep.contracts.facility, this.dep.contracts.fund], topics: [["*", me], ["*", me, "*"]] }],
       limit: 200,
     });
     return events
@@ -214,13 +252,23 @@ export class Line {
   }
 }
 
-/** Accounts that applied to `desk` since `from`, oldest first. */
-export async function applications(desk: string, from: number): Promise<string[]> {
+export type Request = { id: string; from: string; memo: string };
+
+/** XLM payments to `desk` since `from` that carry a text memo, oldest first: applications and requests to the issuer. */
+export async function requests(desk: string, from: number): Promise<Request[]> {
   const t = (v: xdr.ScVal) => v.toXDR("base64");
   const { events } = await server.getEvents({
     startLedger: from,
     filters: [{ type: "contract", contractIds: [Asset.native().contractId(NET.passphrase)], topics: [[t(xdr.ScVal.scvSymbol("transfer")), "*", t(new Address(desk).toScVal()), "*"]] }],
     limit: 1_000,
   });
-  return events.filter((ev) => scValToNative(ev.value)?.to_muxed_id === APPLY_MEMO).map((ev) => String(scValToNative(ev.topic[1])));
+  return events.flatMap((ev) => {
+    const memo = scValToNative(ev.value)?.to_muxed_id;
+    return typeof memo === "string" ? [{ id: ev.id, from: String(scValToNative(ev.topic[1])), memo }] : [];
+  });
+}
+
+/** Accounts that applied to `desk` since `from`, oldest first. */
+export async function applications(desk: string, from: number): Promise<string[]> {
+  return (await requests(desk, from)).filter((r) => r.memo === APPLY_MEMO).map((r) => r.from);
 }

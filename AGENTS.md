@@ -35,6 +35,7 @@ cargo install --locked stellar-cli   # or a release binary
 | `npm run app` | Web app on http://localhost:5173 |
 | `npm run deploy` | New long-lived facility on testnet, writes `deployments/testnet.json` and the keys to `.env` (`-- practice` for the fast one visitors use, `deployments/practice.json`) |
 | `npm run keeper` | Credit desk and settlement agent for both facilities (`-- practice` for one, `-- --once` for one pass). Run one keeper per desk key |
+| `npm run verify` | Keyless check that testnet runs this repository: deployed code equals `artifacts/`, the share's flags and admin, live facility solvency and NAV, every recorded transaction successful |
 | `npm run nav` | Check that both live facilities have a NAV fresh enough to lend; with `NOSTRO_NAV_SECRET`, first publish it if the keeper has gone two hours without (GitHub Actions runs this every 30 minutes). `-- --register` creates and allows that backup publisher key |
 | `npm run upgrade` | Upgrade the live facilities and funds in place to the wasm in `artifacts/` (`-- practice` for one), recorded in `deployments/` |
 | `npm run measure` | Fees and confirmation times of a proof file into `docs/measurements.md` |

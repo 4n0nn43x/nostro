@@ -146,6 +146,8 @@ The practice facility ([`deployments/practice.json`](../deployments/practice.jso
 
 An application is an ordinary Stellar payment: 1 XLM to the desk, memo `credit line`. Since CAP-67 a classic payment emits the same `transfer` event as a contract call, with the memo in `to_muxed_id`, so the desk finds applications with one `getEvents` filter (`applications` in [`sdk/line.ts`](../sdk/line.ts)) and needs no web server. The payment covers the two transactions that answer it: `approve_holder` on the fund, then `set_borrower` on the facility. After a default the line is inactive; the same payment reopens it.
 
+The same channel carries what a visitor asks the fund for its own account, as the issuer would do it: 0.1 XLM with the memo `issuer freeze`, `issuer unfreeze` or `issuer clawback` (`requests` in [`sdk/line.ts`](../sdk/line.ts)). The keeper, acting as the fund's transfer agent, answers with the fund's own call (`freeze_holder`, `approve_holder`, `clawback_pledge` of 100 tMMF at most), for borrowers of the practice facility only. A request leaves the queue before it runs, so a restarted keeper never claws back twice. The contracts are the production ones: only the request travels as a payment.
+
 In the web app the account is a key generated in the browser or the visitor's Freighter wallet. Both sign through the same `Signer` type in [`sdk/nostro.ts`](../sdk/nostro.ts).
 
 ## Settlement agent
@@ -153,7 +155,7 @@ In the web app the account is a key generated in the browser or the visitor's Fr
 [`scripts/keeper.ts`](../scripts/keeper.ts) runs one pass per minute on the live facility and one every three seconds on the practice facility (or once with `--once`). Each facility has its own desk account, so the two loops never compete for a sequence number:
 
 1. Mirror the USDY NAV from RedStone on mainnet to the testnet oracle when it changes, or every hour.
-2. Approve the accounts that applied (practice facility).
+2. Approve the accounts that applied, then act on visitors' requests to the fund: freeze, lift the freeze, claw back (practice facility).
 3. Scan USDC transfer events to the facility's W addresses and settle each new one with `settle_inbound`. A refusal from the contract is final and logged; network trouble leaves the transfer for the next pass.
 4. For each borrower with an open draw or a lot: open margin calls, cure, liquidate; for each lot: redeem after the auction, claim matured tickets, resolve.
 5. Pay the withdrawal queue.

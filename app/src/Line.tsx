@@ -2,12 +2,12 @@
 // transaction they sign on the practice facility.
 import { Address } from "@stellar/stellar-sdk";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { owed, type LineState, type Terms } from "../../sdk/line.ts";
+import { CLAWBACK, owed, type LineState, type Terms } from "../../sdk/line.ts";
 import { muxedAccount } from "../../sdk/nostro.ts";
 import { NET, fmt } from "./data.ts";
 import { Movements } from "./Facility.tsx";
-import { Check, Copy, Link, Meter, Receipt, clock, pct, short } from "./ui.tsx";
-import { DEP, type Act, type LineApi, type Note } from "./useLine.ts";
+import { Check, Copy, Cross, Link, Meter, Receipt, clock, nav, pct, short, span } from "./ui.tsx";
+import { DEP, type Act, type Asking, type LineApi, type Note } from "./useLine.ts";
 
 const UNIT = 10_000_000n;
 const YEAR = 31_536_000;
@@ -22,6 +22,17 @@ function units(text: string): bigint | null {
   return v || null;
 }
 
+/** Seconds since `from`, ticking while it is set. */
+function useElapsed(from: number | null) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (from === null) return;
+    const i = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(i);
+  }, [from]);
+  return from === null ? 0 : Math.max(0, Math.floor((now - from) / 1000));
+}
+
 const STAGES = [
   { title: "Create a testnet account", text: "Funded by the Stellar test faucet" },
   { title: "Apply to the credit desk", text: "You buy test USDC and pay the desk 1 XLM with the memo “credit line”, in one transaction" },
@@ -30,19 +41,26 @@ const STAGES = [
 ];
 
 function Opening({ done }: { done: (string | undefined)[] }) {
+  const [start] = useState(Date.now);
+  const elapsed = useElapsed(start);
   return (
-    <ol className="stages" aria-live="polite">
-      {STAGES.map((s, i) => (
-        <li key={s.title} className={i < done.length ? "past" : i === done.length ? "now" : "next"}>
-          <span className="chapter-mark">{i < done.length ? <Check /> : i + 1}</span>
-          <span className="chapter-title">
-            <strong>{s.title}</strong>
-            <span>{s.text}</span>
-          </span>
-          <span className="num">{done[i] && <Receipt url={done[i]} />}</span>
-        </li>
-      ))}
-    </ol>
+    <>
+      <p className="lede" aria-live="polite">
+        About 30 seconds in all, {elapsed} s so far. Each stage is a real testnet transaction; you can leave this tab and come back.
+      </p>
+      <ol className="stages">
+        {STAGES.map((s, i) => (
+          <li key={s.title} className={i < done.length ? "past" : i === done.length ? "now" : "next"}>
+            <span className="chapter-mark">{i < done.length ? <Check /> : i + 1}</span>
+            <span className="chapter-title">
+              <strong>{s.title}</strong>
+              <span>{s.text}</span>
+            </span>
+            <span className="num">{done[i] && <Receipt url={done[i]} />}</span>
+          </li>
+        ))}
+      </ol>
+    </>
   );
 }
 
@@ -63,6 +81,7 @@ function Closed({ api }: { api: LineApi }) {
         <li>Send USDC to a payout partner, or to your own address</li>
         <li>Ask for too much and let the contract refuse</li>
         <li>Repay with a plain transfer that names its own loan</li>
+        <li>Play the fund issuer: freeze your own account or claw shares back, and watch the facility follow</li>
         <li>Or miss the due date and live the margin call, the seizure and the recovery</li>
       </ul>
     </div>
@@ -85,6 +104,7 @@ function situation(s: LineState, t: Terms, now: number, drew: boolean): { text: 
     if (due <= now) return { text: "Your advance is overdue, the desk is opening a margin call", bad: true, next: "repay" };
     return { text: `The payout is made. You owe ${fmt(s.draws.reduce((a, d) => a + owed(d, now), 0n))} USDC, due in ${clock(due - now)}`, next: "repay" };
   }
+  if (s.frozen) return { text: "The fund froze your account: your pledged shares unlock no credit until it lifts the freeze", bad: true };
   if (s.pledged === 0n) return { text: s.shares ? "Pledge fund shares to unlock your credit" : "Your treasury holds no fund shares", next: "pledge" };
   return { text: `You can draw up to ${fmt(room(s))} USDC`, next: drew ? "back" : "draw" };
 }
@@ -146,6 +166,102 @@ function Action({ title, text, next, busy, button, onSubmit, children, after }: 
       </div>
       {after}
     </form>
+  );
+}
+
+type Guard = { ok: boolean; title: string; text: string };
+
+/** What the contract checks before it lends, read from the chain, in the visitor's terms. */
+function guards(s: LineState, t: Terms, now: number, debt: bigint): Guard[] {
+  const age = now - s.navAt;
+  const cushion = debt > 0n && s.value > 0n ? 1 - Number(debt) / ((Number(s.value) * t.liqBps) / 10_000) : 1;
+  return [
+    s.navAt > 0 && age < t.maxPriceAge
+      ? { ok: true, title: "The fund's price is fresh", text: `NAV ${nav(s.nav)}, struck ${span(age)} ago from RedStone. Advances need one under ${span(t.maxPriceAge)} old.` }
+      : { ok: false, title: "The fund's price is too old", text: `Advances need a NAV under ${span(t.maxPriceAge)} old. Repayments still go through.` },
+    s.marketOpen
+      ? { ok: true, title: "The fund redeems today", text: "Its shares can be sold back at NAV, so they can back new credit." }
+      : { ok: false, title: "The fund is closed today", text: "Weekend or bond-market holiday: no new advances, repayments still go through." },
+    s.paused
+      ? { ok: false, title: "The facility is paused", text: "No new advances until its admin resumes it. Repayments still go through." }
+      : { ok: true, title: "The facility is running", text: "Its admin can pause new credit, never move your shares or your cash." },
+    s.frozen
+      ? { ok: false, title: "The fund froze your account", text: "Your shares still secure what you owe, but they unlock no new credit." }
+      : { ok: true, title: "The fund approves your account", text: "Only holders the fund approves can own its shares, and yours count toward credit." },
+    s.callDeadline
+      ? { ok: false, title: "A margin call is open", text: "Repay before the countdown ends, or your pledged shares are seized." }
+      : debt === 0n
+        ? { ok: true, title: "Nothing owed", text: `A margin call opens only if your debt passes ${pct(t.liqBps, 0)} of your pledged shares' value.` }
+        : { ok: cushion > 0, title: `The NAV can fall ${(Math.max(0, cushion) * 100).toFixed(1)}% before a margin call`, text: `Borrowing stops at ${pct(t.ltvBps, 0)} of your shares' value, a margin call opens at ${pct(t.liqBps, 0)}.` },
+    s.free > 0n
+      ? { ok: true, title: "The pool has cash to lend", text: `${fmt(s.free)} USDC free right now.` }
+      : { ok: false, title: "The pool is fully lent", text: "New advances wait for repayments." },
+  ];
+}
+
+function Guards({ s, t, now, debt }: { s: LineState; t: Terms; now: number; debt: bigint }) {
+  return (
+    <div className="guards">
+      <h3>What the contract checks before it lends</h3>
+      <ul>
+        {guards(s, t, now, debt).map((g) => (
+          <li key={g.title} className={g.ok ? "ok" : "bad"}>
+            {g.ok ? <Check /> : <Cross />}
+            <span>
+              <strong>{g.title}</strong>
+              <span>{g.text}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="caption">Read from testnet every few seconds. Each line is a rule in the facility's code: when one turns red, the contract refuses new advances by itself.</p>
+    </div>
+  );
+}
+
+const ASKED: Record<Asking["act"], string> = { freeze: "freeze your account", unfreeze: "lift the freeze", clawback: "claw back pledged shares" };
+
+/** The visitor plays the fund issuer on its own account, through the fund's transfer agent. */
+function Issuer({ api, s }: { api: LineApi; s: LineState }) {
+  const { asking, busy, note } = api;
+  const elapsed = useElapsed(asking?.since ?? null);
+  const held = s.pledged + (s.lot?.shares ?? 0n);
+  const take = held < CLAWBACK ? held : CLAWBACK;
+  return (
+    <div className="act">
+      <h3>Play the fund issuer</h3>
+      <p>A regulated fund can freeze any holder and claw its shares back, even shares pledged here. Ask the fund's transfer agent to do it to your account, then try to draw or take shares back.</p>
+      <div className="act-row">
+        <button type="button" className="secondary" disabled={Boolean(busy)} onClick={() => api.issuer(s.frozen ? "unfreeze" : "freeze")}>
+          {busy === "freeze" || busy === "unfreeze" ? "Asking the fund" : s.frozen ? "Lift the freeze" : "Freeze my account"}
+        </button>
+        <button type="button" className="secondary" disabled={Boolean(busy) || take === 0n} onClick={() => api.issuer("clawback")}>
+          {busy === "clawback" ? "Asking the fund" : take ? `Claw back ${fmt(take)} tMMF` : "Claw back: nothing pledged"}
+        </button>
+      </div>
+      {asking && (
+        <ol className="stages small" aria-live="polite">
+          <li className={asking.sent ? "past" : "now"}>
+            <span className="chapter-mark">{asking.sent ? <Check /> : 1}</span>
+            <span className="chapter-title">
+              <strong>You ask the fund to {ASKED[asking.act]}</strong>
+              <span>A 0.1 XLM payment to the desk, with the request as its memo</span>
+            </span>
+            <span className="num">{asking.sent && <Receipt url={asking.sent} />}</span>
+          </li>
+          <li className={asking.sent ? "now" : "next"}>
+            <span className="chapter-mark">2</span>
+            <span className="chapter-title">
+              <strong>The transfer agent signs the fund's call</strong>
+              <span>{asking.act === "clawback" ? "The facility takes the shares off your pledge in the same transaction" : "The fund changes your status on the share itself"}</span>
+            </span>
+            <span className="num muted">{elapsed} s</span>
+          </li>
+        </ol>
+      )}
+      <Outcome note={note} acts={["freeze", "unfreeze", "clawback"]} />
+      <p className="caption">The agent usually answers in about 10 seconds. A freeze can be lifted; a clawback is final, like the real thing.</p>
+    </div>
   );
 }
 
@@ -215,6 +331,7 @@ function Workspace({ api, s, t }: { api: LineApi; s: LineState; t: Terms }) {
             <div><dt>You can still draw</dt><dd>{fmt(s.approved && !s.callDeadline ? room(s) : 0n)} USDC</dd></div>
             {s.lent > 0n && <div><dt>You lent to the pool</dt><dd>{fmt(s.lent, 5)} USDC</dd></div>}
           </dl>
+          <Guards s={s} t={t} now={now} debt={debt} />
         </div>
 
         <div className="acts">
@@ -317,6 +434,8 @@ function Workspace({ api, s, t }: { api: LineApi; s: LineState; t: Terms }) {
             </Action>
           )}
           <Outcome note={note} acts={["back"]} />
+
+          {s.approved && <Issuer api={api} s={s} />}
 
           <Action
             title="Or be the lender"

@@ -1,7 +1,9 @@
 // Keeper for the facilities in deployments/. Each pass:
 //  1. mirrors the live USDY NAV from RedStone (mainnet) into the testnet oracle,
 //  2. approves the accounts that applied for a credit line (practice facility):
-//     fund holder registry, then the facility's limit and rate,
+//     fund holder registry, then the facility's limit and rate; acts as the
+//     fund's transfer agent on what visitors ask for their own account
+//     (freeze, lift the freeze, claw back pledged shares),
 //  3. settles USDC sent to draw W addresses (to_muxed_id) with settle_inbound:
 //     the draw takes its debt, any excess goes back to the sender,
 //  4. opens margin calls, cures, liquidates, redeems and resolves lots,
@@ -19,7 +21,7 @@
 import { Keypair } from "@stellar/stellar-sdk";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { applications, type Deployment } from "../sdk/line.ts";
+import { APPLY_MEMO, CLAWBACK, ISSUER_MEMO, requests, type Deployment, type IssuerAct, type Request } from "../sdk/line.ts";
 import {
   NET,
   Refused,
@@ -46,7 +48,8 @@ onStep((s) => "step" in s && console.log(`${new Date().toISOString()}  ${s.step}
 
 loadEnv();
 type Config = Deployment & { borrowers: string[]; terms?: { limit: string; rate_bps: number } };
-type State = { applied: string[]; cursor: number; applicants: string[]; watch: string[] };
+type State = { applied: string[]; cursor: number; applicants: string[]; watch: string[]; asks: Request[]; asked: string[] };
+const ISSUER_ACT = Object.fromEntries(Object.entries(ISSUER_MEMO).map(([act, memo]) => [memo, act])) as Record<string, IssuerAct>;
 
 const NAV_REFRESH = 3_600n; // republish at least hourly, or as soon as RedStone moves
 const ROLL_BEFORE = 4n * 86_400n; // longer than the longest market closure (holiday plus weekend)
@@ -65,7 +68,7 @@ async function keeper(name: string, secret: string) {
   const desk = Keypair.fromSecret(secret);
   const C = dep.contracts;
   const STATE = join(ROOT, name === "testnet" ? ".keeper-state.json" : `.keeper-state.${name}.json`);
-  const state: State = { applied: [], cursor: 0, applicants: [], watch: [], ...(existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : {}) };
+  const state: State = { applied: [], cursor: 0, applicants: [], watch: [], asks: [], asked: [], ...(existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : {}) };
   const save = () => writeFileSync(STATE, JSON.stringify(state));
 
   const fac = await client(C.facility, desk, "facility");
@@ -76,6 +79,20 @@ async function keeper(name: string, secret: string) {
   let navChecked = 0;
   let ttlChecked = 0;
   console.log(`keeper for the ${name} facility ${NET.explorer}/contract/${C.facility}`);
+
+  /** Act as the fund's transfer agent on what a borrower of this facility asked for its own account. */
+  async function issuer(r: Request) {
+    const who = r.from.slice(0, 8);
+    const b = await view(fac, "borrower", { borrower: r.from });
+    if (!b) return console.log(`${new Date().toISOString()}  ${who} is not a borrower here, request ignored`);
+    const act = ISSUER_ACT[r.memo];
+    if (act === "freeze") return call(fund, "freeze_holder", { holder: r.from }, "fund froze a borrower at its request", who);
+    if (act === "unfreeze") return call(fund, "approve_holder", { holder: r.from }, "fund lifted a borrower's freeze", who);
+    const tmmf = (m: unknown) => BigInt([...((m ?? []) as Iterable<[string, bigint]>)].find(([a]) => a === C.tmmf)?.[1] ?? 0n);
+    const held = tmmf(b.defaulted ? (await view(fac, "lot", { borrower: r.from }))?.collateral : b.collateral);
+    const amount = held < CLAWBACK ? held : CLAWBACK;
+    if (amount > 0n) await call(fund, "clawback_pledge", { lender: C.facility, borrower: r.from, amount }, "fund clawed back pledged shares", `${fmt(amount)} tMMF of ${who}`);
+  }
 
   /** Margin calls, liquidation and recovery of one borrower. False once there is nothing left to watch. */
   async function risk(b: string): Promise<boolean> {
@@ -127,12 +144,14 @@ async function keeper(name: string, secret: string) {
     await attempt("events", async () => {
       const latest = (await server.getLatestLedger()).sequence;
       const start = Math.max(state.cursor, dep.start_ledger);
-      const [inbound, applied, moves] = await Promise.all([
+      const [inbound, asked, moves] = await Promise.all([
         inboundTransfers(C.facility, start),
-        dep.terms ? applications(desk.publicKey(), start) : [],
+        dep.terms ? requests(desk.publicKey(), start) : [],
         facilityEvents(C.facility, start),
       ]);
-      state.applicants = [...new Set([...state.applicants, ...applied])];
+      state.applicants = [...new Set([...state.applicants, ...asked.filter((r) => r.memo === APPLY_MEMO).map((r) => r.from)])];
+      const known = new Set([...state.asked, ...state.asks.map((r) => r.id)]);
+      state.asks.push(...asked.filter((r) => ISSUER_ACT[r.memo] && !known.has(r.id)));
       state.watch = [...new Set([...state.watch, ...moves.filter((m) => m.name === "drawn").map((m) => String(m.topics[0]))])];
       for (const ev of inbound) {
         if (state.applied.includes(ev.id)) continue;
@@ -163,6 +182,13 @@ async function keeper(name: string, secret: string) {
         state.applicants = state.applicants.filter((x) => x !== a);
         save();
       });
+    }
+    // a request is dropped from the queue before it runs: a clawback must never run twice
+    while (state.asks.length) {
+      const r = state.asks.shift()!;
+      state.asked = [...state.asked, r.id].slice(-500);
+      save();
+      await attempt(`issuer ${ISSUER_ACT[r.memo]} for ${r.from.slice(0, 8)}`, () => issuer(r));
     }
 
     // 4. risk

@@ -3,7 +3,7 @@
 import { Keypair } from "@stellar/stellar-sdk";
 import { useCallback, useEffect, useRef, useState } from "react";
 import practice from "../../deployments/practice.json";
-import { Line, payoff, type Deployment, type DrawState, type LineState, type Terms } from "../../sdk/line.ts";
+import { Line, payoff, type Deployment, type DrawState, type IssuerAct, type LineState, type Terms } from "../../sdk/line.ts";
 import { Refused, server, txUrl, type FacilityEvent, type Wallet } from "../../sdk/nostro.ts";
 import { NET, fmt } from "./data.ts"; // data.ts also sets the wasm loader
 
@@ -12,7 +12,9 @@ const KEY = "nostro.line";
 
 /** `since` is the ledger the line was opened at: its history starts there. */
 type Saved = { secret?: string; wallet?: string; since: number };
-export type Act = "apply" | "pledge" | "draw" | "repay" | "back" | "lend" | "unlend";
+export type Act = "apply" | "pledge" | "draw" | "repay" | "back" | "lend" | "unlend" | IssuerAct;
+/** A request to the fund's transfer agent on its way: when it started and the visitor's own receipt. */
+export type Asking = { act: IssuerAct; since: number; sent?: string };
 export type Note = { act: Act; tone: "ok" | "refused" | "bad"; text: string; url?: string };
 
 const load = (): Saved | null => {
@@ -53,7 +55,10 @@ function explain(e: Refused, s: LineState, t: Terms): string {
   switch (e.code) {
     case "OverLimit":
       return `the desk approved you for ${fmt(s.limit)} USDC in total.`;
+    case "NotAuthorized":
+      return "the fund froze your account, so fund shares cannot move to or from it. Lift the freeze first.";
     case "OverCollateralLimit":
+      if (s.frozen) return "the fund froze your account, so your pledged shares no longer count toward credit. They still secure what you owe.";
       return s.pledged === 0n ? "nothing is pledged yet, so there is nothing to lend against." : `your debt would pass ${t.ltvBps / 100}% of the value of your pledged shares.`;
     case "InsufficientLiquidity":
       return `the pool has ${fmt(s.free)} USDC free right now.`;
@@ -90,6 +95,7 @@ export function useLine() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<Act | null>(null);
   const [note, setNote] = useState<Note | null>(null);
+  const [asking, setAsking] = useState<Asking | null>(null);
   const since = useRef(0);
 
   const refresh = useCallback(async (l: Line) => {
@@ -170,6 +176,40 @@ export function useLine() {
     setBusy(null);
   };
 
+  /** Ask the fund's transfer agent to act on this account, then wait for the chain to show it. */
+  const issuer = async (act: IssuerAct) => {
+    if (!line || !state || busy) return;
+    setBusy(act);
+    setNote(null);
+    const t0 = Date.now();
+    setAsking({ act, since: t0 });
+    const held = (s: LineState) => s.pledged + (s.lot?.shares ?? 0n);
+    const before = state;
+    let sent = false;
+    try {
+      const r = await line.askIssuer(act);
+      sent = true;
+      setAsking({ act, since: t0, sent: txUrl(r.hash) });
+      const after = await line.until(act === "freeze" ? (s) => s.frozen : act === "unfreeze" ? (s) => !s.frozen : (s) => held(s) < held(before));
+      const h = await line.history(since.current).catch(() => null);
+      setState(after);
+      if (h) setEvents(h);
+      const agent = h?.find((e) => e.name === (act === "clawback" ? "issuer_clawback" : "holder_status"));
+      const secs = ((Date.now() - t0) / 1000).toFixed(1);
+      const text =
+        act === "freeze"
+          ? `Frozen by the fund in ${secs} s. Your shares still secure what you owe, but they unlock no new credit`
+          : act === "unfreeze"
+            ? `The fund lifted the freeze in ${secs} s. Your pledged shares count toward credit again`
+            : `The fund clawed back ${fmt(held(before) - held(after))} tMMF in ${secs} s, and the facility took them off your pledge in the same transaction${after.callDeadline && !before.callDeadline ? ". What is left no longer covers your debt, so a margin call opened" : ""}`;
+      setNote({ act, tone: "ok", text, url: agent && txUrl(agent.txHash) });
+    } catch (e) {
+      setNote({ act, tone: "bad", text: sent ? `${why(e)}. Your request stays on the ledger, and the agent acts on it as soon as it is back` : `The request was not sent: ${why(e)}` });
+    }
+    setAsking(null);
+    setBusy(null);
+  };
+
   return {
     line,
     state,
@@ -179,6 +219,8 @@ export function useLine() {
     error,
     busy,
     note,
+    asking,
+    issuer,
     open,
     reset,
     say: setNote,

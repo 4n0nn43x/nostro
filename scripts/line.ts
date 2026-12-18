@@ -1,6 +1,7 @@
 // Plays a visitor of the web app against the practice facility and the hosted
-// desk: opens a credit line, checks each action and each refusal, then lets a
-// second advance default and waits until the unsold shares come back.
+// desk: opens a credit line, checks each action and each refusal, plays the
+// fund issuer on its own account (freeze, lift, clawback), then lets a second
+// advance default and waits until the unsold shares come back.
 //
 //   npm run line                  everything, about 6 minutes
 //   npm run line -- --no-default  without the default, about 2 minutes
@@ -9,7 +10,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Line, payoff, type LineState } from "../sdk/line.ts";
+import { CLAWBACK, Line, payoff, type LineState } from "../sdk/line.ts";
 import { Refused, U, fmt, muxedAccount, nowSec, server, setWasmLoader, sleep } from "../sdk/nostro.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -64,6 +65,18 @@ s = await line.state();
 assert(s.lent >= 200n * U - 1n);
 await line.unlend(s.poolShares);
 say("lent 200 USDC to the pool and withdrew it");
+
+// the visitor plays the fund issuer: the desk's transfer agent acts on its requests
+await line.askIssuer("freeze");
+s = await until("the fund froze the account at its request", (x) => x.frozen, 60);
+assert.equal(s.borrowLimit, 0n);
+await refusal("OverCollateralLimit", line.draw(100n * U, 120, payee));
+await refusal("NotAuthorized", line.takeBack(U));
+await line.askIssuer("unfreeze");
+s = await until("the fund lifted the freeze", (x) => !x.frozen && x.borrowLimit > 0n, 60);
+const pledged = s.pledged;
+await line.askIssuer("clawback");
+s = await until(`the fund clawed back ${fmt(CLAWBACK)} tMMF and the pledge followed`, (x) => x.pledged === pledged - CLAWBACK, 60);
 
 if (!process.argv.includes("--no-default")) {
   await line.draw(1_500n * U, 20, payee);

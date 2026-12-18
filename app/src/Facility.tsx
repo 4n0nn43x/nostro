@@ -44,6 +44,8 @@ const EVENT_LABEL: Record<string, string> = {
   inbound_settled: "Transfer settled",
   issuer_clawback: "Issuer clawback",
   paused_set: "Pause switch",
+  holder_status: "Fund holder status",
+  subscribed: "Fund shares bought",
 };
 
 function eventDetail(name: string, d: any): string {
@@ -74,6 +76,10 @@ function eventDetail(name: string, d: any): string {
       return BigInt(d.returned) > 0n ? `${m(d.paid)} USDC to draw ${d.draw_id}, ${m(d.returned)} USDC back to the sender` : `${m(d.paid)} USDC to draw ${d.draw_id}`;
     case "issuer_clawback":
       return `${m(d.amount ?? d)} tMMF taken back by the fund`;
+    case "holder_status":
+      return (d?.authorized ?? d) ? "approved by the fund" : "frozen by the fund";
+    case "subscribed":
+      return `${m(d.shares)} tMMF for ${m(d.cash)} USDC`;
     case "margin_called":
       return d.overdue ? "a draw is overdue" : `debt ${m(d.debt)} above ${m(d.liq_value)} USDC`;
     default:

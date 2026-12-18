@@ -14,7 +14,8 @@
     "measure": "tsx scripts/measure.ts",
     "app": "npm --prefix app install && npm --prefix app run wasm && npm --prefix app run dev",
     "nav": "tsx scripts/nav.ts",
-    "upgrade": "tsx scripts/upgrade.ts"
+    "upgrade": "tsx scripts/upgrade.ts",
+    "verify": "tsx scripts/verify.ts"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.5.0",
