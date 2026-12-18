@@ -61,7 +61,7 @@ sequenceDiagram
 2. **Pledge** fund shares and your credit limit appears.
 3. **Draw** USDC to the payout partner's M address, or to any address of yours. Ask for 10,000 and the contract refuses.
 4. **Repay** by sending USDC to the advance's own W address, from the page or from any wallet. The desk reads the loan number from the transfer, closes the advance and sends any excess back.
-5. **Play the fund issuer.** Ask the fund's transfer agent to freeze your account: your borrowing limit drops to zero while your shares still secure the debt, and the contract refuses new advances. Lift the freeze, then have the fund claw back 100 tMMF of your pledge: the facility takes them off your books in the same transaction. Each request is a 0.1 XLM payment with a memo, answered in about 10 seconds.
+5. **Play the fund issuer.** Ask the fund's transfer agent to freeze your account: your borrowing limit drops to zero while your shares still secure the debt, and the contract refuses new advances. Lift the freeze, then have the fund claw back 100 tMMF of your pledge: the facility takes them off your books in the same transaction. Each request is a 0.1 XLM payment with a memo, answered in 10 to 25 seconds.
 6. Or choose a 1-minute advance and let it run out: margin call, seizure, auction, redemption at NAV, and the shares the debt did not need come back to you. About 4 minutes.
 7. **Lend** USDC to the pool and withdraw it.
 

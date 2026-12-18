@@ -25,8 +25,9 @@ const payee = muxedAccount(dep.accounts.payout, 1n);
 
 async function until(what: string, ok: (s: LineState) => boolean, timeoutS: number) {
   for (const end = Date.now() + timeoutS * 1000; Date.now() < end; await sleep(2_000)) {
-    const s = await line.state();
-    if (ok(s)) return say(what), s;
+    // the testnet RPC sometimes misses an entry that exists for a few seconds: ask again
+    const s = await line.state().catch(() => null);
+    if (s && ok(s)) return say(what), s;
   }
   throw new Error(`timed out waiting for: ${what}`);
 }

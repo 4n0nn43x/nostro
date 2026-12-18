@@ -260,7 +260,7 @@ function Issuer({ api, s }: { api: LineApi; s: LineState }) {
         </ol>
       )}
       <Outcome note={note} acts={["freeze", "unfreeze", "clawback"]} />
-      <p className="caption">The agent usually answers in about 10 seconds. A freeze can be lifted; a clawback is final, like the real thing.</p>
+      <p className="caption">The agent usually answers within 10 to 25 seconds. A freeze can be lifted; a clawback is final, like the real thing.</p>
     </div>
   );
 }
@@ -421,7 +421,7 @@ function Workspace({ api, s, t }: { api: LineApi; s: LineState; t: Terms }) {
           {s.pledged > 0n && !s.callDeadline && (
             <Action
               title="Take shares back"
-              text={s.draws.length ? "Only what your debt does not need. Try all of them and the contract refuses." : "Nothing is owed, so every pledged share can leave."}
+              text={s.frozen ? "The fund froze your account, so the share itself refuses to move to you. Try it." : s.draws.length ? "Only what your debt does not need. Try all of them and the contract refuses." : "Nothing is owed, so every pledged share can leave."}
               next={at.next === "back"}
               busy={is("back")}
               button="Take back"
