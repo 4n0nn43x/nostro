@@ -3,7 +3,7 @@
 // fund issuer on its own account (freeze, lift, clawback), then lets a second
 // advance default and waits until the unsold shares come back.
 //
-//   npm run line                  everything, about 6 minutes
+//   npm run line                  everything, about 7 minutes
 //   npm run line -- --no-default  without the default, about 2 minutes
 import { Keypair } from "@stellar/stellar-sdk";
 import assert from "node:assert/strict";

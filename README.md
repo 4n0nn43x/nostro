@@ -88,7 +88,7 @@ The script needs only Node and internet access. It funds 7 fresh accounts with f
 | Contract tests | `cargo test --workspace` | 47 passed (facility 37 with the property test, fund 5, oracle 5) |
 | Build the wasm | `make wasm` (Stellar CLI 30.0.1, Rust 1.99.1) | facility 56 KB, fund 12 KB, oracle 7 KB, byte for byte the files in `artifacts/` (CI rebuilds them on every push) |
 | End to end on testnet | `npm run demo` | "Done in about 360 s, 39 transactions" |
-| A visitor's credit line, against the hosted desk | `npm run line` | "all checks passed" in about 6 minutes: 7 refusals, a W-address repayment, a freeze and a clawback by the fund, a default recovered |
+| A visitor's credit line, against the hosted desk | `npm run line` | "all checks passed" in about 7 minutes: 7 refusals, a W-address repayment, a freeze and a clawback by the fund, a default recovered |
 | Fees and timings of a run | `npm run measure` | table in [`docs/measurements.md`](docs/measurements.md) |
 
 Testnet runs to read without running anything: [`proofs/testnet-run.json`](proofs/testnet-run.json) (lifecycle) and [`deployments/testnet.json`](deployments/testnet.json) (live facility, with its deployment transactions).
