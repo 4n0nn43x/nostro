@@ -63,6 +63,10 @@ button.text { background: none; border: 0; padding: 0; text-decoration: underlin
 .hero-text > p { margin-top: 24px; font-size: 18px; line-height: 28px; color: var(--ink-2); max-width: 34rem; text-wrap: pretty; }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
 .hero-text > .caption { margin-top: 16px; font-size: 14px; line-height: 20px; color: var(--muted); }
+.facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--line); }
+.facts strong { display: block; font-size: 32px; line-height: 36px; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.facts span { display: block; margin-top: 4px; font-size: 14px; line-height: 20px; color: var(--ink-2); text-wrap: pretty; }
+.facts + .caption { margin-top: 12px; font-size: 13px; line-height: 20px; color: var(--muted); }
 
 /* The gap figure */
 .bar { height: 56px; border-radius: 4px; }
@@ -215,6 +219,8 @@ footer { display: flex; flex-wrap: wrap; gap: 8px 32px; padding-block: 24px 48px
   .gap-controls { grid-template-columns: 1fr; gap: 20px; }
   .gap-grid span { font-size: 11px; padding-left: 4px; }
   h2 { font-size: 26px; line-height: 32px; }
+  .facts { gap: 16px; }
+  .facts strong { font-size: 24px; line-height: 30px; }
   main > section + section { padding-bottom: 64px; }
   .act-row > *, .act-row > button:not([type]) { flex: 1 1 100%; margin-left: 0; }
   .amount input, .field select { width: 100%; }

@@ -6,6 +6,11 @@ import { RunPanel } from "./RunPanel.tsx";
 import { receipt, useRun } from "./run.ts";
 import { Link, Mark, Receipt, short } from "./ui.tsx";
 import { useLine } from "./useLine.ts";
+import proof from "../../proofs/testnet-run.json";
+
+/** Transactions of the recorded testnet run and their median confirmation time, in seconds. */
+const TIMED = (proof.steps as { ms?: number; hash?: string }[]).filter((x) => x.hash && x.ms).map((x) => x.ms!).sort((a, b) => a - b);
+const MEDIAN = (TIMED[Math.floor(TIMED.length / 2)] / 1000).toFixed(1);
 
 const SOURCE = "https://github.com/4n0nn43x/nostro";
 const RECORDED_NAV = 1.15691246; // live USDY NAV at the recorded run, until the chain answers
@@ -72,6 +77,23 @@ export function App() {
               </a>
             </div>
             <p className="caption">No wallet needed, and every step is a real Stellar transaction</p>
+            <ul className="facts">
+              <li>
+                <strong>$3.56B</strong>
+                <span>of tokenized real-world assets on Stellar</span>
+              </li>
+              <li>
+                <strong>0.1%</strong>
+                <span>of that value backs a loan today</span>
+              </li>
+              <li>
+                <strong>{MEDIAN} s</strong>
+                <span>median confirmation over {TIMED.length} testnet transactions</span>
+              </li>
+            </ul>
+            <p className="caption">
+              <Link href="https://www.onebullex.com/news/articles/stellar-rwa-value-hits-3-56-billion-but-issuer-controls-block-defi-collateral-use">RedStone Research, October 2026</Link>; <a href="#run">Nostro's recorded testnet run</a>
+            </p>
           </div>
           <Gap nav={s?.nav ? Number(s.nav.price) / 1e8 : RECORDED_NAV} ltv={(s?.ltvBps ?? 9_000) / 10_000} />
         </section>

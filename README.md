@@ -86,6 +86,7 @@ The script needs only Node and internet access. It funds 7 fresh accounts with f
 |---|---|---|
 | What runs on testnet is this repository, no key needed | `npm run verify` | "all 22 checks passed": the code of all 9 deployed contracts equals [`artifacts/`](artifacts), the fund share is a regulated asset whose admin is the fund contract, each live facility holds the cash its books owe with a fresh NAV, and every transaction in [`proofs/`](proofs) and [`deployments/`](deployments) is on the ledger and succeeded |
 | Contract tests | `cargo test --workspace` | 47 passed (facility 37 with the property test, fund 5, oracle 5) |
+| Each defense is tested | `python3 scripts/mutate.py` | "7 of 7 mutations caught": each defense is removed in turn and a named test fails, threat by threat in [`docs/security.md`](docs/security.md) |
 | Build the wasm | `make wasm` (Stellar CLI 30.0.1, Rust 1.99.1) | facility 56 KB, fund 12 KB, oracle 7 KB, byte for byte the files in `artifacts/` (CI rebuilds them on every push) |
 | End to end on testnet | `npm run demo` | "Done in about 360 s, 39 transactions" |
 | A visitor's credit line, against the hosted desk | `npm run line` | "all checks passed" in about 7 minutes: 7 refusals, a W-address repayment, a freeze and a clawback by the fund, a default recovered |
@@ -130,9 +131,10 @@ On testnet, the fund share tMMF is issued by Nostro's fund contract and priced a
 | [`contracts/fund`](contracts/fund) | Fund transfer agent: holder registry, NAV, subscribe, redeem with settlement delay |
 | [`contracts/oracle`](contracts/oracle) | SEP-40 NAV oracle with publisher allow-list and bounded history |
 | [`sdk`](sdk) | TypeScript toolkit, lifecycle scenario and visitor credit line, shared by the CLI and the browser |
-| [`scripts`](scripts) | `demo`, `line`, `verify`, `deploy`, `keeper`, `nav` (backup NAV publisher and health check), `upgrade`, `measure` |
+| [`scripts`](scripts) | `demo`, `line`, `verify`, `deploy`, `keeper`, `nav` (backup NAV publisher and health check), `upgrade`, `measure`, `mutate.py` |
 | [`app`](app) | Web app: your own credit line, priced example, in-browser run with receipts, live facility |
 | [`docs/architecture.md`](docs/architecture.md) | Accounting, risk parameters, default path, roles |
+| [`docs/security.md`](docs/security.md) | Threats, the defense in the code and the test for each, accounting invariants, mutation checks |
 | [`AGENTS.md`](AGENTS.md) | Setup and commands for coding agents and judges |
 
 ## Sources

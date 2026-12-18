@@ -28,6 +28,7 @@ cargo install --locked stellar-cli   # or a release binary
 | Command | What it does |
 |---|---|
 | `make test` | `cargo test --workspace`: 47 contract tests, property test included |
+| `python3 scripts/mutate.py` | Removes each of 7 defenses in turn and checks that a test fails (about 10 minutes); see `docs/security.md` |
 | `make lint` | `cargo fmt --check`, `cargo clippy -D warnings`, TypeScript typecheck |
 | `make wasm` | Build the three contracts and refresh `artifacts/` |
 | `npm run demo` | Full lifecycle on testnet, proof in `proofs/` |
