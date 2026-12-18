@@ -143,7 +143,7 @@ async function keeper(name: string, secret: string) {
         // once, the cash stays unallocated.
         try {
           const [paid, back]: [bigint, bigint] = await call(fac, "settle_inbound", settleArgs(ev), `inbound settled on draw ${ev.drawId}`, `tx ${ev.txHash.slice(0, 10)}`);
-          if (back > 0n) console.log(`${new Date().toISOString()}  ${fmt(paid)} USDC paid, ${fmt(back)} USDC sent back to ${ev.from.slice(0, 8)}`);
+          if (back > 0n) console.log(`${new Date().toISOString()}  ${fmt(paid, 7)} USDC paid, ${fmt(back, 7)} USDC sent back to ${ev.from.slice(0, 8)}`);
         } catch (e) {
           if (!(e instanceof Refused)) throw e;
           console.log(`${new Date().toISOString()}  inbound ${ev.txHash.slice(0, 10)} not settled: ${e.code}`);
