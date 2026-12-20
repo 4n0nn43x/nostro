@@ -234,6 +234,61 @@
           "ms": 3615
         }
       ]
+    },
+    {
+      "at": "2026-12-20T10:05:57.552Z",
+      "wasm": {
+        "facility": "964f4a555a521bf3acbe309d3ee7c2743924cdc958af12146ff585127c66888d",
+        "fund": "063ba54adac872b99cdbe56f34c19691afbbc0b59425e48d615bdcda5748ffb1"
+      },
+      "steps": [
+        {
+          "step": "nostro_facility.wasm already on testnet",
+          "note": "964f4a555a521bf3",
+          "at": "2026-12-20T10:05:44.370Z"
+        },
+        {
+          "step": "upgrade facility",
+          "hash": "f8131ad2b22140f006831bd3bdd05a8125e2cb66494818a2d1aa0681cf249992",
+          "url": "https://stellar.expert/explorer/testnet/tx/f8131ad2b22140f006831bd3bdd05a8125e2cb66494818a2d1aa0681cf249992",
+          "note": "794e34671c060f7f -> 964f4a555a521bf3",
+          "at": "2026-12-20T10:05:51.994Z",
+          "ms": 6256
+        },
+        {
+          "step": "nostro_fund.wasm already on testnet",
+          "note": "063ba54adac872b9",
+          "at": "2026-12-20T10:05:52.267Z"
+        },
+        {
+          "step": "lend while the fund is closed",
+          "hash": "e8fb400e860c85a9c434e790a2459652e52b175ce37a7b70279f13f60c4db093",
+          "url": "https://stellar.expert/explorer/testnet/tx/e8fb400e860c85a9c434e790a2459652e52b175ce37a7b70279f13f60c4db093",
+          "note": "80% of each limit",
+          "at": "2026-12-20T10:05:57.551Z",
+          "ms": 3596
+        }
+      ]
     }
-  ]
+  ],
+  "weekend": {
+    "at": "2026-12-20T10:22:37.989Z",
+    "steps": [
+      {
+        "step": "Sunday draw on the live facility, fund closed",
+        "hash": "ee0e647bb3bca4c4983bd9f3eeca732f7f004039faafd587d43d9ecf124bdc56",
+        "url": "https://stellar.expert/explorer/testnet/tx/ee0e647bb3bca4c4983bd9f3eeca732f7f004039faafd587d43d9ecf124bdc56",
+        "note": "100 USDC within 3,333.09 usable of 4,166.36",
+        "at": "2026-12-20T10:22:32.929Z",
+        "ms": 3646
+      },
+      {
+        "step": "repay the Sunday draw",
+        "hash": "118493bddc7e8bdb6998e1cdc30665b3499016966709a407da6a4f003e744cd8",
+        "url": "https://stellar.expert/explorer/testnet/tx/118493bddc7e8bdb6998e1cdc30665b3499016966709a407da6a4f003e744cd8",
+        "at": "2026-12-20T10:22:37.988Z",
+        "ms": 3821
+      }
+    ]
+  }
 }

@@ -2,10 +2,10 @@
 
 [![ci](https://github.com/4n0nn43x/nostro/actions/workflows/ci.yml/badge.svg)](https://github.com/4n0nn43x/nostro/actions/workflows/ci.yml) [![NAV feed of the live facilities](https://github.com/4n0nn43x/nostro/actions/workflows/nav.yml/badge.svg)](https://github.com/4n0nn43x/nostro/actions/workflows/nav.yml)
 
-**Stellar holds $3.56B of tokenized real-world assets, yet about 0.1% of that value backs a loan (RedStone Research, October 2026).** Nostro turns the biggest idle pile, tokenized T-bill and money market fund shares, into prefunding credit for the companies that move money on Stellar: a remittance company pledges its fund shares, draws USDC to pay out in the destination country before its customer's money settles, and repays when it does. The full lifecycle runs on testnet in one command: 39 transactions, about 6 minutes, every one linked in [`proofs/testnet-run.json`](proofs/testnet-run.json).
+**Stellar holds $3.56B of tokenized real-world assets, yet about 0.1% of that value backs a loan (RedStone Research, October 2026).** Nostro turns the biggest idle pile, tokenized T-bill and money market fund shares, into prefunding credit for the companies that move money on Stellar: a remittance company pledges its fund shares, draws USDC to pay out in the destination country before its customer's money settles, and repays when it does. The full lifecycle runs on testnet in one command: 42 transactions, about 6 minutes, every one linked in [`proofs/testnet-run.json`](proofs/testnet-run.json).
 
 - Soroban contracts in Rust: [`contracts/facility`](contracts/facility/src/lib.rs) (the credit line), [`contracts/fund`](contracts/fund/src/lib.rs) (a fund transfer agent), [`contracts/oracle`](contracts/oracle/src/lib.rs) (SEP-40 NAV feed)
-- 47 contract tests, including a property test that replays 64 random sequences of up to 60 operations against the whole stack and checks the accounting after every step
+- 48 contract tests, including a property test that replays 64 random sequences of up to 60 operations against the whole stack and checks the accounting after every step
 - A live facility on testnet with production parameters: [`deployments/testnet.json`](deployments/testnet.json), [facility on stellar.expert](https://stellar.expert/explorer/testnet/contract/CCACONNTQFWPEA7TMA5JY4MFOAKM3WI74NAWG3SB6BPAYANLQJHOQZQ6)
 - A [web app](https://4n0nn43x.github.io/nostro/) where you open your own credit line in about 40 seconds and use it: pledge, draw, get refused, repay, default, lend. No wallet needed, Freighter welcome
 
@@ -26,7 +26,8 @@ Nostro is a credit facility designed around those controls instead of against th
 | The borrower pledges fund shares | The fund issuer approves the facility as a holder; the shares never leave the issuer's control perimeter |
 | Draw | USDC goes straight to the payout partner, to a muxed M address (sub-account id) or a muxed contract W address (CAP-84) |
 | Repay | Anyone can repay. A bank or anchor can also send a plain USDC transfer to the draw's own W address: the `to_muxed_id` in the transfer event names the draw, and the settlement agent settles it once. Any excess, or a payment to a draw already closed, goes back to the sender in the same call |
-| New credit gates | Only while the fund's market is open (on-chain New York calendar with the US bond market holidays) and its NAV is fresh (SEP-40 oracle, 36 h) |
+| Weekends and holidays | Payouts do not stop when the fund closes, so the facility keeps lending, at 80% of each limit (72% of NAV instead of 90%), because shares seized on a Saturday wait for the fund to reopen before they can be redeemed. The calendar is on-chain: New York time and the US bond market holidays. On Sunday 20 December 2026 the live facility [lent 100 USDC](https://stellar.expert/explorer/testnet/tx/ee0e647bb3bca4c4983bd9f3eeca732f7f004039faafd587d43d9ecf124bdc56) with the fund closed |
+| New credit gates | A fresh NAV (SEP-40 oracle, 36 h), a borrower the fund has not frozen, no overdue draw or open margin call |
 | Margin call | Anyone can open one when debt passes 95% of collateral value or a draw is overdue; the borrower has 24 h to cure |
 | Default | The pledged shares move into a lot. Two exits that work for permissioned assets: a Dutch auction (1% to 5% under NAV) open only to holders the fund approved, enforced by the asset itself, and redemption at NAV with the fund's transfer agent. Only what the debt needs is sold; the rest goes back to the borrower |
 | Losses | A first-loss reserve funded by 10% of interest absorbs shortfalls before lenders |
@@ -53,6 +54,10 @@ sequenceDiagram
     F->>L: share price keeps the interest, reserve takes first loss
 ```
 
+### Why not a Blend pool
+
+Blend is Stellar's main lending protocol, and it is built for tokens anyone may hold. A tokenized fund share breaks three of its assumptions. Its liquidation auctions are open to every account, while the share can only move to holders the fund approved. It does not read the issuer's freeze, so an issuer that must stop one borrower has to freeze the whole pool, and every lender with it. And it prices collateral as if a market were always there, while the fund only redeems on business days. Nostro is built on those three facts: seized shares go to approved holders and then to the fund at NAV, a freeze stops one borrower, and the calendar sets how much a weekend lends.
+
 ## Try it
 
 **In the browser, as the borrower.** Open https://4n0nn43x.github.io/nostro/ (or `npm run app` with Node 22.12+ and http://localhost:5173) and press **Open a test credit line**. You are now the remittance company, and every button is a transaction you sign:
@@ -78,17 +83,17 @@ npm install
 npm run demo
 ```
 
-The script needs only Node and internet access. It funds 7 fresh accounts with friendbot, buys Circle's testnet USDC on the Stellar DEX, issues a fund asset with `AUTH_REQUIRED | AUTH_REVOCABLE | AUTH_CLAWBACK_ENABLED`, deploys the three contracts from [`artifacts/`](artifacts), and plays the lifecycle: a prefunded payout repaid through a W address with the overpayment sent back, a holiday that blocks new credit, the fund freezing the borrower and then clawing back part of its pledge, a missed maturity, a margin call, a liquidation, an auction fill, a redemption at NAV and the lender's exit. It prints each transaction with its stellar.expert link and writes them to `proofs/testnet-run.json`.
+The script needs only Node and internet access. It funds 7 fresh accounts with friendbot, buys Circle's testnet USDC on the Stellar DEX, issues a fund asset with `AUTH_REQUIRED | AUTH_REVOCABLE | AUTH_CLAWBACK_ENABLED`, deploys the three contracts from [`artifacts/`](artifacts), and plays the lifecycle: a prefunded payout repaid through a W address with the overpayment sent back, a fund holiday that lends 80% of the usual limit (a large draw refused, a smaller one paid out), the fund freezing the borrower and then clawing back part of its pledge, a missed maturity, a margin call, a liquidation, an auction fill, a redemption at NAV and the lender's exit. It prints each transaction with its stellar.expert link and writes them to `proofs/testnet-run.json`.
 
 ## Verify in 5 minutes
 
 | Check | Command | Expected |
 |---|---|---|
-| What runs on testnet is this repository, no key needed | `npm run verify` | "all 22 checks passed": the code of all 9 deployed contracts equals [`artifacts/`](artifacts), the fund share is a regulated asset whose admin is the fund contract, each live facility holds the cash its books owe with a fresh NAV, and every transaction in [`proofs/`](proofs) and [`deployments/`](deployments) is on the ledger and succeeded |
-| Contract tests | `cargo test --workspace` | 47 passed (facility 37 with the property test, fund 5, oracle 5) |
-| Each defense is tested | `python3 scripts/mutate.py` | "7 of 7 mutations caught": each defense is removed in turn and a named test fails, threat by threat in [`docs/security.md`](docs/security.md) |
+| What runs on testnet is this repository, no key needed | `npm run verify` | "all 24 checks passed": the code of all 9 deployed contracts equals [`artifacts/`](artifacts), the fund share is a regulated asset whose admin is the fund contract, each live facility holds the cash its books owe with a fresh NAV and lends while the fund is closed, and every transaction in [`proofs/`](proofs) and [`deployments/`](deployments) is on the ledger and succeeded |
+| Contract tests | `cargo test --workspace` | 48 passed (facility 38 with the property test, fund 5, oracle 5) |
+| Each defense is tested | `python3 scripts/mutate.py` | "8 of 8 mutations caught": each defense is removed in turn and a named test fails, threat by threat in [`docs/security.md`](docs/security.md) |
 | Build the wasm | `make wasm` (Stellar CLI 30.0.1, Rust 1.99.1) | facility 56 KB, fund 12 KB, oracle 7 KB, byte for byte the files in `artifacts/` (CI rebuilds them on every push) |
-| End to end on testnet | `npm run demo` | "Done in about 360 s, 39 transactions" |
+| End to end on testnet | `npm run demo` | "Done in about 380 s, 42 transactions" |
 | A visitor's credit line, against the hosted desk | `npm run line` | "all checks passed" in about 7 minutes: 7 refusals, a W-address repayment, a freeze and a clawback by the fund, a default recovered |
 | Fees and timings of a run | `npm run measure` | table in [`docs/measurements.md`](docs/measurements.md) |
 
@@ -98,25 +103,25 @@ Testnet runs to read without running anything: [`proofs/testnet-run.json`](proof
 
 | Stellar feature | Where | Why Nostro needs it |
 |---|---|---|
-| Classic asset issuer flags: `AUTH_REQUIRED`, `AUTH_REVOCABLE`, `AUTH_CLAWBACK_ENABLED` | [`sdk/scenario.ts:110`](sdk/scenario.ts#L110) | The collateral is a regulated fund share; the issuer decides who may hold it |
+| Classic asset issuer flags: `AUTH_REQUIRED`, `AUTH_REVOCABLE`, `AUTH_CLAWBACK_ENABLED` | [`sdk/scenario.ts:111`](sdk/scenario.ts#L111) | The collateral is a regulated fund share; the issuer decides who may hold it |
 | Stellar Asset Contract admin handed to a contract | [`contracts/fund/src/lib.rs:165`](contracts/fund/src/lib.rs#L165), [`:175`](contracts/fund/src/lib.rs#L175), [`:185`](contracts/fund/src/lib.rs#L185), [`:257`](contracts/fund/src/lib.rs#L257) | The fund's transfer agent onboards, freezes, claws back and mints through `set_authorized`, `clawback`, `mint` |
-| Issuer freeze and clawback per borrower, on a pooled SAC balance | [`contracts/facility/src/lib.rs:965`](contracts/facility/src/lib.rs#L965), [`:967`](contracts/facility/src/lib.rs#L967), [`:987`](contracts/facility/src/lib.rs#L987), [`:1388`](contracts/facility/src/lib.rs#L1388) | The facility reads the asset's `authorized` flag for each borrower and lets only the asset's admin claw back one borrower's pledge, so the issuer keeps its controls without freezing the facility |
-| Issuer approval as the liquidation whitelist | [`contracts/facility/src/lib.rs:787`](contracts/facility/src/lib.rs#L787) | The auction sends shares with a plain SAC transfer; the asset refuses any buyer the fund did not approve |
-| `MuxedAddress` payouts (CAP-84) | [`contracts/facility/src/lib.rs:480`](contracts/facility/src/lib.rs#L480), [`:537`](contracts/facility/src/lib.rs#L537) | Draws land in the payout partner's sub-account |
-| Muxed contract W addresses and `to_muxed_id` events | [`sdk/nostro.ts:373`](sdk/nostro.ts#L373), [`sdk/nostro.ts:439`](sdk/nostro.ts#L439), [`sdk/line.ts:227`](sdk/line.ts#L227), [`contracts/facility/src/lib.rs:569`](contracts/facility/src/lib.rs#L569) | Each draw has its own repayment address that any bank or wallet can pay |
-| Unified asset events (CAP-67): a classic payment emits a `transfer` event that carries its memo | [`sdk/line.ts:107`](sdk/line.ts#L107), [`sdk/line.ts:258`](sdk/line.ts#L258), [`scripts/keeper.ts:176`](scripts/keeper.ts#L176) | A company applies for credit by paying the desk with a memo; the desk answers from the ledger, with no server in between |
-| SEP-40 oracle interface, RedStone layout | [`contracts/oracle/src/lib.rs:108`](contracts/oracle/src/lib.rs#L108), [`contracts/facility/src/lib.rs:37`](contracts/facility/src/lib.rs#L37) | The facility reads RedStone on mainnet without a code change |
-| RedStone on mainnet (USDY NAV) | [`sdk/nostro.ts:397`](sdk/nostro.ts#L397) | The testnet NAV mirrors the live USDY price |
-| `authorize_as_current_contract` | [`contracts/facility/src/lib.rs:833`](contracts/facility/src/lib.rs#L833), [`contracts/fund/src/lib.rs:200`](contracts/fund/src/lib.rs#L200) | The facility pre-authorizes the fund burning its seized shares during redemption; the fund pre-authorizes the asset's clawback of a pledge inside the facility |
-| Constructors, `#[contractevent]`, TTL extension | [`contracts/facility/src/lib.rs:87`](contracts/facility/src/lib.rs#L87), [`types.rs`](contracts/facility/src/types.rs), [`lib.rs:1143`](contracts/facility/src/lib.rs#L1143) | One-transaction deployment, indexable events, state that does not expire |
-| Upgrades through `update_current_contract` | [`contracts/facility/src/lib.rs:240`](contracts/facility/src/lib.rs#L240) | Admin-controlled code upgrades |
-| Classic DEX path payments | [`sdk/scenario.ts:79`](sdk/scenario.ts#L79) | Test accounts buy real Circle testnet USDC |
-| Fixed signed amounts with in-call refunds | [`contracts/facility/src/lib.rs:1156`](contracts/facility/src/lib.rs#L1156), test [`test.rs:695`](contracts/facility/src/test.rs#L695) | Interest and auction prices move between simulation and execution; signatures must not |
+| Issuer freeze and clawback per borrower, on a pooled SAC balance | [`contracts/facility/src/lib.rs:979`](contracts/facility/src/lib.rs#L979), [`:981`](contracts/facility/src/lib.rs#L981), [`:1001`](contracts/facility/src/lib.rs#L1001), [`:1426`](contracts/facility/src/lib.rs#L1426) | The facility reads the asset's `authorized` flag for each borrower and lets only the asset's admin claw back one borrower's pledge, so the issuer keeps its controls without freezing the facility |
+| Issuer approval as the liquidation whitelist | [`contracts/facility/src/lib.rs:801`](contracts/facility/src/lib.rs#L801) | The auction sends shares with a plain SAC transfer; the asset refuses any buyer the fund did not approve |
+| `MuxedAddress` payouts (CAP-84) | [`contracts/facility/src/lib.rs:496`](contracts/facility/src/lib.rs#L496), [`:552`](contracts/facility/src/lib.rs#L552) | Draws land in the payout partner's sub-account |
+| Muxed contract W addresses and `to_muxed_id` events | [`sdk/nostro.ts:375`](sdk/nostro.ts#L375), [`sdk/nostro.ts:441`](sdk/nostro.ts#L441), [`sdk/line.ts:232`](sdk/line.ts#L232), [`contracts/facility/src/lib.rs:584`](contracts/facility/src/lib.rs#L584) | Each draw has its own repayment address that any bank or wallet can pay |
+| Unified asset events (CAP-67): a classic payment emits a `transfer` event that carries its memo | [`sdk/line.ts:109`](sdk/line.ts#L109), [`sdk/line.ts:263`](sdk/line.ts#L263), [`scripts/keeper.ts:176`](scripts/keeper.ts#L176) | A company applies for credit by paying the desk with a memo; the desk answers from the ledger, with no server in between |
+| SEP-40 oracle interface, RedStone layout | [`contracts/oracle/src/lib.rs:108`](contracts/oracle/src/lib.rs#L108), [`contracts/facility/src/lib.rs:39`](contracts/facility/src/lib.rs#L39) | The facility reads RedStone on mainnet without a code change |
+| RedStone on mainnet (USDY NAV) | [`sdk/nostro.ts:399`](sdk/nostro.ts#L399) | The testnet NAV mirrors the live USDY price |
+| `authorize_as_current_contract` | [`contracts/facility/src/lib.rs:847`](contracts/facility/src/lib.rs#L847), [`contracts/fund/src/lib.rs:200`](contracts/fund/src/lib.rs#L200) | The facility pre-authorizes the fund burning its seized shares during redemption; the fund pre-authorizes the asset's clawback of a pledge inside the facility |
+| Constructors, `#[contractevent]`, TTL extension | [`contracts/facility/src/lib.rs:92`](contracts/facility/src/lib.rs#L92), [`types.rs`](contracts/facility/src/types.rs), [`lib.rs:1162`](contracts/facility/src/lib.rs#L1162) | One-transaction deployment, indexable events, state that does not expire |
+| Upgrades through `update_current_contract` | [`contracts/facility/src/lib.rs:257`](contracts/facility/src/lib.rs#L257) | Admin-controlled code upgrades |
+| Classic DEX path payments | [`sdk/scenario.ts:80`](sdk/scenario.ts#L80) | Test accounts buy real Circle testnet USDC |
+| Fixed signed amounts with in-call refunds | [`contracts/facility/src/lib.rs:1175`](contracts/facility/src/lib.rs#L1175), test [`test.rs:748`](contracts/facility/src/test.rs#L748) | Interest and auction prices move between simulation and execution; signatures must not |
 
 ## Numbers
 
-- 47 contract tests; the property test, which also freezes borrowers and claws back pledges at random, checks after every random step that token balance covers pool cash plus amounts owed, that open draws carry exactly the pool's principal, that lender shares and pledged fund shares are both conserved and that the share price only falls when a loss is booked ([`prop.rs`](contracts/facility/src/test/prop.rs))
-- Lifecycle on testnet from a fresh clone: 39 transactions in 356 s including 4 enforced waits (maturity, cure window, auction window, settlement delay), 2.28 XLM of fees in total, median confirmation 3.6 s from submission ([`docs/measurements.md`](docs/measurements.md))
+- 48 contract tests; the property test, which also freezes borrowers, claws back pledges and changes the after-hours share at random, checks after every random step that token balance covers pool cash plus amounts owed, that open draws carry exactly the pool's principal, that lender shares and pledged fund shares are both conserved that the share price only falls when a loss is booked, and that no draw, roll or collateral release goes past the limit the calendar allows at that moment ([`prop.rs`](contracts/facility/src/test/prop.rs))
+- Lifecycle on testnet from a fresh clone: 42 transactions in 377 s including 4 enforced waits (maturity, cure window, auction window, settlement delay), 2.85 XLM of fees in total, median confirmation 3.6 s from submission ([`docs/measurements.md`](docs/measurements.md))
 - Wasm: facility 56,847 bytes, fund 12,545 bytes, oracle 7,274 bytes (limit 131,072)
 
 ## On testnet and on mainnet

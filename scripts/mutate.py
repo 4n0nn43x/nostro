@@ -14,6 +14,7 @@ M = [
     ("clawback opens a margin call", FAC, re.compile(r"                if overdue \|\| debt > liq \{\n                    open_call\(&e, &borrower, &mut b, debt, liq, overdue\);\n                \}\n"), ""),
     ("only the asset admin claws back", FAC, re.compile(r"        sac\.admin\(\)\.require_auth\(\);\n"), ""),
     ("the facility claws back what it books", FAC, re.compile(r"        sac\.clawback\(&e\.current_contract_address\(\), &amount\);\n"), ""),
+    ("a closed market lends only the after-hours share", FAC, re.compile(r"(valuation\(e, who, b, params\(e\)\.max_price_age\)\.1) \* usable / BPS"), r"\1"),
 ]
 survived = 0
 for name, f, pat, sub in M:

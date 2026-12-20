@@ -28,8 +28,8 @@ const OBSTACLES = [
   },
   {
     problem: "The fund closes on weekends and bond market holidays",
-    answer: "The calendar is on-chain: no new credit while the fund is closed, repayments at any time",
-    tx: receipt("operator marks"),
+    answer: "The calendar is on-chain: on weekends and holidays the facility lends 80% of each limit, since seized shares wait for the fund to reopen",
+    tx: receipt("holiday draw"),
   },
   {
     problem: "A bank transfer does not say which loan it repays",

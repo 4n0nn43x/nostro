@@ -17,6 +17,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  AFTER_HOURS_BPS,
   NET,
   U,
   USDC,
@@ -142,6 +143,7 @@ async function main() {
   });
   const fac = await client(facId, desk, "facility");
   await call(fac, "set_collateral", { asset: tmmf, ltv_bps: 9_000, liq_bps: 9_500, desk: fundId, enabled: true }, "list tMMF");
+  await call(fac, "set_after_hours", { usable_bps: AFTER_HOURS_BPS }, "lend while the fund is closed", `${AFTER_HOURS_BPS / 100}% of each limit`);
   if (HOLIDAYS.length) await call(fac, "set_holidays", { days: HOLIDAYS, closed: true }, "US bond market holidays", `${HOLIDAYS.length} days`);
 
   section("Seed");

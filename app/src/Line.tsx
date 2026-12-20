@@ -181,7 +181,9 @@ function guards(s: LineState, t: Terms, now: number, debt: bigint): Guard[] {
       : { ok: false, title: "The fund's price is too old", text: `Advances need a NAV under ${span(t.maxPriceAge)} old. Repayments still go through.` },
     s.marketOpen
       ? { ok: true, title: "The fund redeems today", text: "Its shares can be sold back at NAV, so they can back new credit." }
-      : { ok: false, title: "The fund is closed today", text: "Weekend or bond-market holiday: no new advances, repayments still go through." },
+      : s.afterHours
+        ? { ok: true, title: "The fund is closed today, credit stays open", text: `Weekend or bond-market holiday: seized shares would wait for the fund to reopen, so advances use ${pct(s.afterHours, 0)} of your limit, ${pct((t.ltvBps * s.afterHours) / 10_000, 0)} of NAV, until it does.` }
+        : { ok: false, title: "The fund is closed today", text: "Weekend or bond-market holiday: no new advances, repayments still go through." },
     s.paused
       ? { ok: false, title: "The facility is paused", text: "No new advances until its admin resumes it. Repayments still go through." }
       : { ok: true, title: "The facility is running", text: "Its admin can pause new credit, never move your shares or your cash." },

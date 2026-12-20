@@ -193,7 +193,13 @@ export function Facility({ snap: s, error, load }: ReturnType<typeof useSnapshot
               </div>
               <div>
                 <dt>New credit</dt>
-                <dd>{s.marketOpen ? "Open, the fund is trading" : "Closed until the fund trades again"}</dd>
+                <dd>
+                  {s.marketOpen
+                    ? "Open, the fund is trading"
+                    : s.afterHours
+                      ? `Fund closed: ${pct(s.afterHours, 0)} of each limit, ${pct((s.ltvBps * s.afterHours) / 10_000, 0)} of NAV, until it trades again`
+                      : "Closed until the fund trades again"}
+                </dd>
               </div>
               <div>
                 <dt>Fund NAV, {s.nav ? `set ${ago(s.nav.timestamp)}` : "not set"}</dt>

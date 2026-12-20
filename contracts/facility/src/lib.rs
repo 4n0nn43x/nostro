@@ -9,7 +9,9 @@
 //! attributes.
 //!
 //! Risk controls:
-//! - new credit only while the collateral's market is open and its NAV fresh;
+//! - new credit only on a fresh NAV, in full while the collateral's market is
+//!   open and at a reduced share of each limit while it is closed (nights,
+//!   weekends, holidays), when seized shares could not be redeemed at once;
 //! - margin calls with a cure window, then seizure of the pledged shares;
 //! - exit through a Dutch auction to holders the fund issuer approved (the
 //!   asset's own AUTH_REQUIRED flag enforces this) or redemption at NAV with
@@ -67,6 +69,9 @@ enum Key {
     Holiday(u32),
     /// An inbound transfer already settled: its transaction hash and event index.
     Settled(BytesN<32>, u32),
+    /// Share of a borrower's limit usable while the market is closed, in bps.
+    /// Kept out of `Params` so that live facilities take it on an upgrade.
+    AfterHours,
 }
 
 const DAY_LEDGERS: u32 = 17_280;
@@ -199,6 +204,18 @@ impl Facility {
         roles(&e).operator.require_auth();
         check_calendar(&e, &calendar);
         e.storage().instance().set(&Key::Calendar, &calendar);
+    }
+
+    /// Lend while the collateral's market is closed (nights, weekends,
+    /// holidays) up to `usable_bps` of each borrower's limit. Shares seized
+    /// then wait for the fund to reopen before they can be redeemed, so a
+    /// closed market lends less. 0, the default, lends nothing until it opens.
+    pub fn set_after_hours(e: Env, usable_bps: u32) {
+        roles(&e).admin.require_auth();
+        if usable_bps as i128 > BPS {
+            fail(&e, Error::BadParams);
+        }
+        e.storage().instance().set(&Key::AfterHours, &usable_bps);
     }
 
     /// Mark days (days since 1970-01-01 in market local time) as holidays.
@@ -459,8 +476,7 @@ impl Facility {
             if overdue {
                 fail(&e, Error::Overdue);
             }
-            let (_, limit, _) = valuation(&e, &borrower, &b, params(&e).max_price_age);
-            if debt > limit {
+            if debt > limit_now(&e, &borrower, &b) {
                 fail(&e, Error::OverCollateralLimit);
             }
         }
@@ -499,8 +515,7 @@ impl Facility {
         if debt + amount > b.limit {
             fail(&e, Error::OverLimit);
         }
-        let (_, limit, _) = valuation(&e, &borrower, &b, prm.max_price_age);
-        if debt + amount > limit {
+        if debt + amount > limit_now(&e, &borrower, &b) {
             fail(&e, Error::OverCollateralLimit);
         }
         let mut p = load_pool(&e);
@@ -633,8 +648,7 @@ impl Facility {
         if overdue {
             fail(&e, Error::Overdue);
         }
-        let (_, limit, _) = valuation(&e, &borrower, &b, prm.max_price_age);
-        if debt > limit {
+        if debt > limit_now(&e, &borrower, &b) {
             fail(&e, Error::OverCollateralLimit);
         }
         let mut p = load_pool(&e);
@@ -1090,6 +1104,11 @@ impl Facility {
         is_open(&e, e.ledger().timestamp())
     }
 
+    /// Share of each limit usable while the market is closed, in bps.
+    pub fn after_hours(e: Env) -> u32 {
+        after_hours(&e)
+    }
+
     pub fn is_holiday(e: Env, day: u32) -> bool {
         e.storage().persistent().has(&Key::Holiday(day))
     }
@@ -1245,9 +1264,28 @@ fn can_borrow(e: &Env, b: &Borrower) {
     if b.call_deadline != 0 {
         fail(e, Error::MarginCallActive);
     }
-    if !is_open(e, e.ledger().timestamp()) {
+    if !is_open(e, e.ledger().timestamp()) && after_hours(e) == 0 {
         fail(e, Error::MarketClosed);
     }
+}
+
+fn after_hours(e: &Env) -> u32 {
+    e.storage().instance().get(&Key::AfterHours).unwrap_or(0)
+}
+
+/// Borrow limit usable now: the loan-to-value limit while the collateral's
+/// market is open, its after-hours share while it is closed. With none set, a
+/// closed market lends nothing and pledged shares backing a draw stay put.
+fn limit_now(e: &Env, who: &Address, b: &Borrower) -> i128 {
+    let usable = if is_open(e, e.ledger().timestamp()) {
+        BPS
+    } else {
+        after_hours(e) as i128
+    };
+    if usable == 0 {
+        fail(e, Error::MarketClosed);
+    }
+    valuation(e, who, b, params(e).max_price_age).1 * usable / BPS
 }
 
 fn load_pool(e: &Env) -> Pool {

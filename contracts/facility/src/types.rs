@@ -87,8 +87,9 @@ pub struct Params {
     pub auction_duration: u64,
 }
 
-/// Business calendar of the collateral's home market. New credit is only
-/// extended while the exit (issuer redemption) is open.
+/// Business calendar of the collateral's home market. While it is closed the
+/// exit (issuer redemption) is shut, so borrowers can use only the after-hours
+/// share of their limit (`set_after_hours`), or nothing when none is set.
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Calendar {

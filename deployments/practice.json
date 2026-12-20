@@ -198,6 +198,41 @@
           "ms": 3590
         }
       ]
+    },
+    {
+      "at": "2026-12-20T10:06:07.001Z",
+      "wasm": {
+        "facility": "964f4a555a521bf3acbe309d3ee7c2743924cdc958af12146ff585127c66888d",
+        "fund": "063ba54adac872b99cdbe56f34c19691afbbc0b59425e48d615bdcda5748ffb1"
+      },
+      "steps": [
+        {
+          "step": "nostro_facility.wasm already on testnet",
+          "note": "964f4a555a521bf3",
+          "at": "2026-12-20T10:05:57.920Z"
+        },
+        {
+          "step": "upgrade facility",
+          "hash": "bf91c7988313fef46d4e75b99f97986f2934adc59fa1d4355af43a44d474ea9d",
+          "url": "https://stellar.expert/explorer/testnet/tx/bf91c7988313fef46d4e75b99f97986f2934adc59fa1d4355af43a44d474ea9d",
+          "note": "794e34671c060f7f -> 964f4a555a521bf3",
+          "at": "2026-12-20T10:06:02.931Z",
+          "ms": 3716
+        },
+        {
+          "step": "nostro_fund.wasm already on testnet",
+          "note": "063ba54adac872b9",
+          "at": "2026-12-20T10:06:03.262Z"
+        },
+        {
+          "step": "lend while the fund is closed",
+          "hash": "632c3b186c5877e9ae4b3030b04dc40e82f65a53ba675006f31001e4225b673c",
+          "url": "https://stellar.expert/explorer/testnet/tx/632c3b186c5877e9ae4b3030b04dc40e82f65a53ba675006f31001e4225b673c",
+          "note": "80% of each limit",
+          "at": "2026-12-20T10:06:07.001Z",
+          "ms": 1806
+        }
+      ]
     }
   ]
 }

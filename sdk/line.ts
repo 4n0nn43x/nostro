@@ -57,7 +57,7 @@ export type LineState = {
   pledged: bigint;
   limit: bigint;
   rate: bigint;
-  /** Most debt the pledged shares support, at the facility's loan-to-value. */
+  /** Most debt the pledged shares support right now: the loan-to-value limit, cut to its after-hours share while the fund is closed. */
   borrowLimit: bigint;
   value: bigint;
   draws: DrawState[];
@@ -73,6 +73,8 @@ export type LineState = {
   /** Frozen by the fund: its SAC no longer authorizes this account. */
   frozen: boolean;
   marketOpen: boolean;
+  /** Share of each limit lent while the fund is closed, in bps (0: none). */
+  afterHours: number;
   paused: boolean;
 };
 export type Terms = { ltvBps: number; liqBps: number; maxTenor: number; grace: number; auction: number; maxPriceAge: number };
@@ -167,7 +169,7 @@ export class Line {
     const { read, oracle, fund } = await this.ctr;
     const { tmmf, facility } = this.dep.contracts;
     const me = { borrower: this.address };
-    const [bal, b, free, poolShares, nav, holder, marketOpen, paused] = await Promise.all([
+    const [bal, b, free, poolShares, nav, holder, marketOpen, afterHours, paused] = await Promise.all([
       this.balances(),
       view(read, "borrower", me),
       view(read, "free_liquidity"),
@@ -175,8 +177,10 @@ export class Line {
       view(oracle, "lastprice", { asset: { tag: "Stellar", values: [tmmf] } }),
       view(fund, "is_holder", { holder: this.address }).catch(() => true),
       view(read, "market_open"),
+      view(read, "after_hours"),
       view(read, "paused"),
     ]);
+    const usable = BigInt(marketOpen ? 10_000 : Number(afterHours));
     const [p, lot, lent, draws] = await Promise.all([
       b && view(read, "position", me),
       b?.defaulted ? view(read, "lot", me) : null,
@@ -195,7 +199,7 @@ export class Line {
       pledged: amount(b?.collateral),
       limit: B(b?.limit ?? 0),
       rate: B(b?.rate_bps ?? 0),
-      borrowLimit: B(p?.borrow_limit ?? 0),
+      borrowLimit: (B(p?.borrow_limit ?? 0) * usable) / 10_000n,
       value: B(p?.collateral_value ?? 0),
       draws: draws.filter((d) => d !== null),
       callDeadline: Number(b?.call_deadline ?? 0),
@@ -208,6 +212,7 @@ export class Line {
       navAt: Number(nav?.timestamp ?? 0),
       frozen: b ? !holder : false,
       marketOpen: Boolean(marketOpen),
+      afterHours: Number(afterHours),
       paused: Boolean(paused),
     };
   }

@@ -59,7 +59,9 @@ function explain(e: Refused, s: LineState, t: Terms): string {
       return "the fund froze your account, so fund shares cannot move to or from it. Lift the freeze first.";
     case "OverCollateralLimit":
       if (s.frozen) return "the fund froze your account, so your pledged shares no longer count toward credit. They still secure what you owe.";
-      return s.pledged === 0n ? "nothing is pledged yet, so there is nothing to lend against." : `your debt would pass ${t.ltvBps / 100}% of the value of your pledged shares.`;
+      if (s.pledged === 0n) return "nothing is pledged yet, so there is nothing to lend against.";
+      if (!s.marketOpen) return `the fund is closed today, so advances stop at ${(t.ltvBps * s.afterHours) / 1_000_000}% of the value of your pledged shares instead of ${t.ltvBps / 100}%.`;
+      return `your debt would pass ${t.ltvBps / 100}% of the value of your pledged shares.`;
     case "InsufficientLiquidity":
       return `the pool has ${fmt(s.free)} USDC free right now.`;
     case "MarginCallActive":

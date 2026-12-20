@@ -369,6 +369,11 @@ fn no_new_credit_on_weekends_or_holidays_but_repay_works() {
         t.fac.try_roll(&id, &DAYS, &U),
         Err(Ok(err(Error::MarketClosed)))
     );
+    // with no after-hours share set, pledged shares backing a draw stay put
+    assert_eq!(
+        t.fac.try_withdraw_collateral(&t.borrower, &t.tmmf, &U),
+        Err(Ok(err(Error::MarketClosed)))
+    );
     t.usdc.mint(&t.borrower, &U);
     t.fac.repay(&t.borrower, &id, &U);
 
@@ -385,6 +390,54 @@ fn no_new_credit_on_weekends_or_holidays_but_repay_works() {
     );
     t.fac.set_holidays(&soroban_sdk::vec![&t.e, today], &false);
     t.draw(U, DAYS);
+}
+
+#[test]
+fn closed_market_lends_only_the_after_hours_share() {
+    let t = T::new();
+    t.pledge(100_000 * U);
+    let id = t.draw(10_000 * U, 5 * DAYS);
+    t.fac.set_after_hours(&8_000);
+    assert_eq!(t.fac.after_hours(), 8_000);
+    assert_eq!(
+        t.fac.try_set_after_hours(&10_001),
+        Err(Ok(err(Error::BadParams)))
+    );
+
+    t.warp(3 * DAYS); // Saturday afternoon in New York
+    t.nav(NAV0);
+    assert!(!t.fac.market_open());
+    let payout = Address::generate(&t.e);
+    let to = MuxedAddress::from(payout.clone());
+    t.fac.roll(&id, &(3 * DAYS), &(1_000 * U));
+    let full = t.fac.position(&t.borrower).borrow_limit;
+    let room = full * 8_000 / BPS - t.fac.draw_debt(&id);
+    // fits a business day's limit, not a Saturday's
+    assert!(room + U < full - t.fac.draw_debt(&id));
+    assert_eq!(
+        t.fac.try_draw(&t.borrower, &(room + U), &DAYS, &to),
+        Err(Ok(err(Error::OverCollateralLimit)))
+    );
+    let weekend = t.fac.draw(&t.borrower, &room, &DAYS, &to);
+    assert_eq!(t.usdc_t.balance(&payout), room);
+    // releasing shares is held to the same limit
+    assert_eq!(
+        t.fac.try_withdraw_collateral(&t.borrower, &t.tmmf, &U),
+        Err(Ok(err(Error::OverCollateralLimit)))
+    );
+    // a weekend draw is repaid like any other
+    t.usdc.mint(&t.borrower, &(room + 1_000 * U));
+    t.fac.repay(&t.borrower, &weekend, &(room + 1_000 * U));
+    assert_eq!(t.fac.draw_info(&weekend), None);
+
+    t.warp(2 * DAYS); // Monday: the full limit is back
+    t.nav(NAV0);
+    assert!(t.fac.market_open());
+    t.fac.withdraw_collateral(&t.borrower, &t.tmmf, &U);
+    let debt = t.fac.position(&t.borrower).debt;
+    let full = t.fac.position(&t.borrower).borrow_limit;
+    t.fac.draw(&t.borrower, &(full - debt), &DAYS, &to);
+    t.invariants();
 }
 
 #[test]
@@ -1123,6 +1176,7 @@ fn privileged_calls_need_their_role() {
         .is_err());
     assert!(t.fac.try_issuer_clawback(&t.tmmf, &t.borrower, &1).is_err());
     assert!(t.fac.try_withdraw_reserve(&x, &1).is_err());
+    assert!(t.fac.try_set_after_hours(&5_000).is_err());
     assert!(t
         .fac
         .try_set_holidays(&soroban_sdk::vec![&t.e, 1u32], &true)

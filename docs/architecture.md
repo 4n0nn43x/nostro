@@ -42,7 +42,7 @@ The facility talks to the price feed and the redemption desk through two small c
 
 | Role | Can do | Cannot do |
 |---|---|---|
-| admin | `set_roles`, `set_params`, `set_collateral`, `withdraw_reserve` (up to the reserve balance), `upgrade` | Move lender cash or borrower collateral |
+| admin | `set_roles`, `set_params`, `set_collateral`, `set_after_hours`, `withdraw_reserve` (up to the reserve balance), `upgrade` | Move lender cash or borrower collateral |
 | operator (credit desk) | `set_borrower` (limit, rate, active), `set_calendar`, `set_holidays`, `set_paused` | Same |
 | agent (settlement) | `settle_inbound`: settle a W-address transfer once; the draw takes its debt and the rest goes back to the sender, only from unallocated cash | Touch pool cash, lender shares or collateral |
 | asset admin (the fund's issuer or transfer agent, as the asset's SAC names it) | `issuer_clawback`: take back part of one borrower's pledge or seized lot | Touch another borrower's shares, or any cash |
@@ -97,9 +97,12 @@ stateDiagram-v2
 `draw` and `roll` need, besides the borrower's signature and limit:
 
 - the facility not paused;
-- the market open: the weekday is not in `closed_weekdays` at `utc_offset`, the day is not a stored holiday, and the time of day is inside `[open_from, open_to)`;
 - a NAV younger than `max_price_age` for every pledged asset;
-- debt after the draw ≤ Σ collateral value × `ltv_bps`, counting only assets whose issuer has not frozen the borrower.
+- debt after the draw ≤ Σ collateral value × `ltv_bps`, counting only assets whose issuer has not frozen the borrower, times the share of that limit the calendar allows now:
+  - all of it while the market is open: the weekday is not in `closed_weekdays` at `utc_offset`, the day is not a stored holiday, and the time of day is inside `[open_from, open_to)`;
+  - while it is closed, the `after_hours` share set by the admin (80% on the live facilities, so 72% of NAV instead of 90%), because shares seized on a Saturday wait for the fund to reopen before they can be redeemed. With no share set, a closed market lends nothing (`MarketClosed`).
+
+`withdraw_collateral` is held to the same limit while draws are open, so a borrower cannot draw at the weekend limit and then take shares back up to the business-day one.
 
 Repayment is never gated: borrowers can always pay back.
 
@@ -138,7 +141,8 @@ The facility holds every borrower's shares in one balance, as a custodian does, 
 | `auction_start_bps` → `auction_max_bps` | 1% → 5% | 1% → 5% | 1% → 5% | Auction discount to NAV |
 | `auction_duration` | 6 h | 60 s | 60 s | Auction window before redemption opens |
 | collateral `ltv_bps` / `liq_bps` | 90% / 95% | 90% / 95% | 90% / 95% | Borrowing limit and margin-call threshold per asset |
-| calendar | closed Saturday and Sunday, UTC−5, 13 US bond market holidays through 2027 | open every day | open every day | When new credit is allowed |
+| calendar | closed Saturday and Sunday, UTC−5, 13 US bond market holidays through 2027 | open every day | open every day, one holiday marked during the run | When the full limit is available |
+| `after_hours` | 80% of each limit | 80% of each limit | 80% of each limit | Share of each limit lent while the fund is closed |
 
 The practice facility ([`deployments/practice.json`](../deployments/practice.json)) serves the credit lines that visitors of the web app open. Advances last ten minutes at most and a default resolves in about four, so the pool's cash always comes back on its own. The demo shortens the waits so the whole lifecycle fits in about six minutes.
 

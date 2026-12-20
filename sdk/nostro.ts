@@ -41,6 +41,8 @@ export const USDY = "CB3YA656OYIHU57657I5KGSBRHE5I3OZU4VFC22PYAOANFZHEWNYGAGP";
 
 export const server = new rpc.Server(NET.rpcUrl);
 export const U = 10_000_000n; // one unit of a 7-decimal token
+/** Share of each credit limit a facility lends while the fund is closed (nights, weekends, holidays). */
+export const AFTER_HOURS_BPS = 8_000;
 
 // ----------------------------------------------------------------- steps
 

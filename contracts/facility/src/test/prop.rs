@@ -30,6 +30,7 @@ enum Op {
     Resolve,
     Clawback(u32),
     Freeze(bool),
+    AfterHours(u16),
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -55,7 +56,25 @@ fn op() -> impl Strategy<Value = Op> {
         Just(Op::Resolve),
         (1u32..50_000).prop_map(Op::Clawback),
         any::<bool>().prop_map(Op::Freeze),
+        (0u16..=10_000).prop_map(Op::AfterHours),
     ]
+}
+
+/// A draw, roll or release that succeeds leaves the debt within the limit the
+/// calendar allows at that moment: the full limit while the fund's market is
+/// open, the after-hours share while it is closed.
+fn within_limit_now(t: &T, n: usize) {
+    let p = t.fac.position(&t.borrower);
+    let usable = if t.fac.market_open() {
+        BPS
+    } else {
+        t.fac.after_hours() as i128
+    };
+    assert!(
+        p.debt <= p.borrow_limit * usable / BPS,
+        "debt {} over the usable limit at step {n}",
+        p.debt
+    );
 }
 
 fn run(ops: StdVec<Op>) {
@@ -97,9 +116,12 @@ fn run(ops: StdVec<Op>) {
                 let _ = t.fac.try_deposit_collateral(&t.borrower, &t.tmmf, &bal);
             }
             Op::Release(a) => {
-                let _ = t
-                    .fac
-                    .try_withdraw_collateral(&t.borrower, &t.tmmf, &(a as i128 * U));
+                if let Ok(Ok(())) =
+                    t.fac
+                        .try_withdraw_collateral(&t.borrower, &t.tmmf, &(a as i128 * U))
+                {
+                    within_limit_now(&t, n);
+                }
             }
             Op::Draw(a, d) => {
                 let to = MuxedAddress::from(Address::generate(&t.e));
@@ -108,6 +130,7 @@ fn run(ops: StdVec<Op>) {
                         .try_draw(&t.borrower, &(a as i128 * U), &(d as u64 * DAYS), &to)
                 {
                     draws.push(id);
+                    within_limit_now(&t, n);
                 }
             }
             Op::Repay(i, a) => {
@@ -126,7 +149,9 @@ fn run(ops: StdVec<Op>) {
                 }
             }
             Op::Roll(i, d) => {
-                let _ = t.fac.try_roll(&pick(i), &(d as u64 * DAYS), &(1_000 * U));
+                if let Ok(Ok(_)) = t.fac.try_roll(&pick(i), &(d as u64 * DAYS), &(1_000 * U)) {
+                    within_limit_now(&t, n);
+                }
             }
             Op::Warp(s) => t.warp(s as u64),
             Op::Nav(pct) => {
@@ -166,6 +191,9 @@ fn run(ops: StdVec<Op>) {
                 let _ = t
                     .fund
                     .try_clawback_pledge(&t.fac_id, &t.borrower, &(a as i128 * U));
+            }
+            Op::AfterHours(bps) => {
+                t.fac.set_after_hours(&(bps as u32));
             }
             Op::Freeze(frozen) => {
                 if frozen {

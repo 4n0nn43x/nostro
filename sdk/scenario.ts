@@ -3,6 +3,7 @@
 // browser (app/). Every transaction is reported through `onStep`.
 import { Asset, AuthClawbackEnabledFlag, AuthRequiredFlag, AuthRevocableFlag, Keypair, Operation } from "@stellar/stellar-sdk";
 import {
+  AFTER_HOURS_BPS,
   NET,
   U,
   USDC,
@@ -154,6 +155,7 @@ export async function runLifecycle(): Promise<{ facility: string; seconds: numbe
   });
   const fac = await client(facId, desk, "facility");
   await call(fac, "set_collateral", { asset: tmmf, ltv_bps: 9_000, liq_bps: 9_500, desk: fundId, enabled: true }, "list tMMF as collateral", "LTV 90%, liquidation 95%, redemption desk = fund");
+  await call(fac, "set_after_hours", { usable_bps: AFTER_HOURS_BPS }, "keep lending while the fund is closed, at 80% of each limit", "LTV 72% on weekends and holidays");
 
   section("7. Onboarding (issuer controls decide who may hold the fund)");
   const fundMgr = await client(fundId, desk, "fund");
@@ -194,12 +196,18 @@ export async function runLifecycle(): Promise<{ facility: string; seconds: numbe
   const [paid, back]: [bigint, bigint] = await call(fac, "settle_inbound", settleArgs(inbound), "agent settles the payment: draw 1 closed, the excess goes back");
   log("settlement", undefined, `${fmt(paid, 4)} USDC to draw 1, ${fmt(back, 4)} USDC back to the bank`);
 
-  section("10. Business calendar: no new credit when the fund cannot be redeemed");
+  section("10. Business calendar: a fund holiday lends less, payouts go on");
   const today = Number((now() - 18_000n) / 86_400n);
   await call(fac, "set_holidays", { days: [today], closed: true }, "operator marks today a market holiday");
-  const gate = await refused(facAsBorrower, "draw", { borrower: borrower.publicKey(), amount: 100n * U, tenor: 86_400n, to: borrower.publicKey() });
-  log("draw refused", undefined, gate);
-  proof.facts.holiday_gate = gate;
+  const full = BigInt((await view(fac, "position", { borrower: borrower.publicKey() })).borrow_limit);
+  const holiday = (full * BigInt(AFTER_HOURS_BPS)) / 10_000n;
+  const big = ((full + holiday) / 2n / U) * U; // fits a business day's limit, not a holiday's
+  const gate = await refused(facAsBorrower, "draw", { borrower: borrower.publicKey(), amount: big, tenor: 86_400n, to: borrower.publicKey() });
+  log("draw refused", undefined, `${fmt(big)} USDC is above the holiday limit of ${fmt(holiday)} (business days: ${fmt(full)}): ${gate}`);
+  proof.facts.holiday_gate = `${gate}: ${fmt(big)} USDC asked, ${fmt(holiday)} USDC usable on a holiday, ${fmt(full)} on a business day`;
+  const draw3: bigint = await call(facAsBorrower, "draw", { borrower: borrower.publicKey(), amount: 1_000n * U, tenor: 86_400n, to: borrower.publicKey() }, "holiday draw: 1,000 USDC within the holiday limit");
+  const debt3: bigint = await view(fac, "draw_debt", { draw_id: draw3 });
+  await call(facAsBorrower, "repay", { payer: borrower.publicKey(), draw_id: draw3, amount: debt3 + U / 100n }, "borrower repays the holiday draw");
   await call(fac, "set_holidays", { days: [today], closed: false }, "operator reopens the market");
 
   section("11. Issuer controls keep working inside the facility");

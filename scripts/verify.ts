@@ -68,16 +68,19 @@ for (const [name, d] of runs.slice(0, 2)) {
 console.log("\n3. Live state of the facilities");
 for (const [name, d] of runs.slice(0, 2)) {
   const [fac, oracle] = await Promise.all([reader(d.contracts.facility, d.accounts.desk, "facility"), reader(d.contracts.oracle, d.accounts.desk, "oracle")]);
-  const [pool, spare, last, prm, paused] = await Promise.all([
+  const [pool, spare, last, prm, paused, afterHours, open] = await Promise.all([
     view(fac, "pool"),
     view(fac, "unallocated"),
     view(oracle, "lastprice", { asset: { tag: "Stellar", values: [d.contracts.tmmf] } }),
     view(fac, "params"),
     view(fac, "paused"),
+    view(fac, "after_hours"),
+    view(fac, "market_open"),
   ]);
   check(BigInt(spare) >= 0n, `${name}: holds ${fmt(BigInt(pool.cash) + BigInt(pool.owed) + BigInt(spare))} USDC for ${fmt(BigInt(pool.cash) + BigInt(pool.owed))} USDC on its books`);
   const age = last ? Number(nowSec() - BigInt(last.timestamp)) : null;
   check(age !== null && age <= Number(prm.max_price_age), `${name}: NAV ${last ? (Number(last.price) / 1e8).toFixed(6) : "missing"}${age !== null ? `, ${Math.round(age / 60)} min old` : ""}, limit ${Number(prm.max_price_age) / 3600} h`);
+  check(Number(afterHours) > 0, `${name}: lends ${Number(afterHours) / 100}% of each limit while the fund is closed, ${open ? "open" : "closed"} now`);
   check(!paused, `${name}: not paused, ${fmt(BigInt(pool.cash) - BigInt(pool.reserve) > 0n ? BigInt(pool.cash) - BigInt(pool.reserve) : 0n)} USDC of lender cash, ${fmt(BigInt(pool.principal))} USDC lent out`);
 }
 

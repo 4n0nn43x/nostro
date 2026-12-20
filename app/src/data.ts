@@ -43,6 +43,7 @@ export type Snapshot = {
   nav: { price: bigint; timestamp: number } | null;
   mainnetNav: { price: bigint; timestamp: number } | null;
   marketOpen: boolean;
+  afterHours: number;
   params: Record<string, bigint | number>;
   ltvBps: number;
   liqBps: number;
@@ -58,7 +59,7 @@ export async function snapshot(): Promise<Snapshot> {
   const fac = await reader(C.facility, src, "facility");
   const oracle = await reader(C.oracle, src, "oracle");
   const latest = (await server.getLatestLedger()).sequence;
-  const [pool, assets, free, utilization, sharePrice, nav, marketOpen, params, cfg, events, mainnet] = await Promise.all([
+  const [pool, assets, free, utilization, sharePrice, nav, marketOpen, afterHours, params, cfg, events, mainnet] = await Promise.all([
     view(fac, "pool"),
     view(fac, "lender_assets"),
     view(fac, "free_liquidity"),
@@ -66,6 +67,7 @@ export async function snapshot(): Promise<Snapshot> {
     view(fac, "share_price"),
     view(oracle, "lastprice", { asset: { tag: "Stellar", values: [C.tmmf] } }),
     view(fac, "market_open"),
+    view(fac, "after_hours"),
     view(fac, "params"),
     view(fac, "collateral_cfg", { asset: C.tmmf }),
     facilityEvents(C.facility, (dep as { start_ledger?: number }).start_ledger ?? latest - 9_000).catch(() => []),
@@ -109,6 +111,7 @@ export async function snapshot(): Promise<Snapshot> {
     nav: nav ? { price: B(nav.price), timestamp: Number(nav.timestamp) } : null,
     mainnetNav: mainnet ? { price: B(mainnet.price), timestamp: Number(mainnet.timestamp) } : null,
     marketOpen,
+    afterHours: Number(afterHours),
     params,
     ltvBps: cfg.ltv_bps,
     liqBps: cfg.liq_bps,
